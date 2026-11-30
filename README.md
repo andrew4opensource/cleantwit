@@ -12,6 +12,8 @@ Local. Read-only by default. No passwords, no API keys, no servers.
 ![Node 20+](https://img.shields.io/badge/node-20%2B-5fa04e.svg)
 ![macOS | Linux | Windows](https://img.shields.io/badge/platform-macOS%20%7C%20Linux%20%7C%20Windows-lightgrey.svg)
 
+[![Watch the 60-second cleantwit video](docs/screenshots/promo.jpg)](docs/cleantwit-promo.mp4)
+
 ![cleantwit home](docs/screenshots/home.jpg)
 
 </div>
