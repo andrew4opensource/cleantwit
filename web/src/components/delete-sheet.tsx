@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { api } from "@/lib/api"
 import type { DeletePlan, DeleteResult, RunEvent } from "@/lib/types"
+import { TriangleAlert } from "lucide-react"
+
+const WARN_ABOVE = 5
 
 type Phase = "loading" | "confirm" | "running" | "done"
 
@@ -26,10 +29,12 @@ function estimate(count: number) {
 
 export function DeleteSheet({
   runId,
+  ids,
   onClose,
   onResults,
 }: {
   runId: string
+  ids: string[]
   onClose: () => void
   onResults: (results: Record<string, DeleteResult>) => void
 }) {
@@ -49,7 +54,7 @@ export function DeleteSheet({
 
   useEffect(() => {
     let cancelled = false
-    api<DeletePlan>(`/api/delete?run=${encodeURIComponent(runId)}`)
+    api<DeletePlan>(`/api/delete?run=${encodeURIComponent(runId)}&ids=${ids.join(",")}`)
       .then((p) => {
         if (cancelled) return
         setPlan(p)
@@ -63,12 +68,13 @@ export function DeleteSheet({
     return () => {
       cancelled = true
     }
-  }, [runId, onClose])
+  }, [runId, ids, onClose])
 
   useEffect(() => () => source.current?.close(), [])
 
+  const risky = (plan?.count ?? 0) > WARN_ABOVE
   const phrase = plan ? `delete ${plan.count}` : ""
-  const confirmed = typed.trim() === phrase && phrase !== ""
+  const confirmed = !plan || !risky || typed.trim() === phrase
 
   const watch = useCallback(() => {
     source.current?.close()
@@ -98,7 +104,7 @@ export function DeleteSheet({
     try {
       await api("/api/delete", {
         method: "POST",
-        body: JSON.stringify({ runId, limit: plan.count, confirmation: typed }),
+        body: JSON.stringify({ runId, ids, confirmed: true, confirmation: typed }),
       })
       setPhase("running")
       watch()
@@ -141,7 +147,7 @@ export function DeleteSheet({
               Nothing to delete
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              Mark tweets as Remove first. Only tweets you marked are ever deleted.
+              These tweets were already deleted, or are not in this run.
             </p>
             <div className="mt-6 flex justify-end">
               <Button onClick={onClose}>Done</Button>
@@ -155,14 +161,28 @@ export function DeleteSheet({
               Delete {plan.count} {plan.count === 1 ? "tweet" : "tweets"} from X?
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
-              This permanently removes them from your account and can&apos;t be undone. Nothing has
+              This permanently removes {plan.count === 1 ? "it" : "them"} from your account and can&apos;t be undone. Nothing has
               been deleted yet. cleantwit pauses a few seconds between tweets and takes{" "}
               {estimate(plan.count)}. Keep the Chrome window open.
             </p>
             {plan.pending > plan.count && (
               <p className="mt-2 text-sm text-muted-foreground">
-                {plan.pending - plan.count} more are marked and wait for the next batch.
+                Only the first {plan.count} are deleted per batch. {plan.pending - plan.count} more
+                wait for the next one.
               </p>
+            )}
+            {risky && (
+              <div
+                role="alert"
+                className="mt-4 flex gap-3 rounded-xl bg-destructive/10 p-3 text-sm text-foreground ring-1 ring-destructive/30"
+              >
+                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
+                <p>
+                  <strong className="font-semibold">Be careful.</strong> Deleting many posts in one go
+                  can look like automated behavior, and X may rate limit, lock or block your account.
+                  Delete a small batch first and wait before the next one.
+                </p>
+              </div>
             )}
             <ul
               aria-label="Tweets that will be deleted"
@@ -177,18 +197,21 @@ export function DeleteSheet({
             <p className="mt-3 text-xs text-muted-foreground">
               The text of each tweet is saved to ~/.cleantwit/delete-log.ndjson so you keep a record.
             </p>
-            <label className="mt-4 block text-sm">
-              <span className="mb-1.5 block">
-                Type <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{phrase}</code> to confirm
-              </span>
-              <Input
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                autoFocus
-              />
-            </label>
+            {risky && (
+              <label className="mt-4 block text-sm">
+                <span className="mb-1.5 block">
+                  Type <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{phrase}</code> to
+                  confirm
+                </span>
+                <Input
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoFocus
+                />
+              </label>
+            )}
             <div className="mt-6 flex justify-end gap-2">
               <Button variant="outline" onClick={onClose}>
                 Cancel

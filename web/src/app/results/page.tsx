@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
-import { ArrowDownUp, Check, Download, ExternalLink, Loader2, Play, Search, Trash2, X } from "lucide-react"
+import { ArrowDownUp, Check, Download, ExternalLink, Loader2, Play, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { DeleteSheet } from "@/components/delete-sheet"
 import { PageHeader } from "@/components/page-header"
@@ -34,7 +34,6 @@ const DECISION_FILTERS = [
   { value: ALL, label: "All tweets" },
   { value: "undecided", label: "Undecided" },
   { value: "keep", label: "Kept" },
-  { value: "remove", label: "Marked to remove" },
 ]
 
 const KIND_LABEL: Record<string, string> = {
@@ -79,37 +78,48 @@ const TweetRow = memo(function TweetRow({
   search,
   selected,
   showQuery,
+  showAuthor,
   decision,
   deleted,
   onToggle,
-  onMark,
+  onKeep,
+  onRemove,
 }: {
   tweet: Tweet
   terms: string[]
   search: string
   selected: boolean
   showQuery: boolean
+  showAuthor: boolean
   decision: Decision | undefined
   deleted: DeleteResult | undefined
   onToggle: (id: string, on: boolean) => void
-  onMark: (id: string, decision: Decision | null) => void
+  onKeep: (id: string) => void
+  onRemove: (id: string) => void
 }) {
   const matched = tweet.matched_terms ? tweet.matched_terms.split(", ") : []
   return (
-    <tr className={cn("align-top", selected && "bg-primary/5", deleted === "deleted" && "opacity-50")}>
+    <tr
+      className={cn(
+        "align-top max-md:grid max-md:grid-cols-[2.75rem_minmax(0,1fr)] max-md:py-2",
+        selected && "bg-primary/5",
+        deleted === "deleted" && "opacity-50",
+      )}
+    >
       <td className="p-3">
         <Checkbox
+          className="relative after:absolute after:-inset-3 after:content-['']"
           checked={selected}
           onCheckedChange={(v) => onToggle(tweet.id, v)}
           aria-label="Select tweet"
         />
       </td>
-      <td className="p-3">
+      <td className="p-3 max-md:pl-0">
         <p className="leading-relaxed break-words">
           <HighlightedText text={tweet.text} terms={terms} search={search} />
         </p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {tweet.author && (
+          {showAuthor && tweet.author && (
             <Badge variant="outline" className="font-mono">
               @{tweet.author}
             </Badge>
@@ -144,34 +154,38 @@ const TweetRow = memo(function TweetRow({
           )}
         </div>
       </td>
-      <td className="p-3 whitespace-nowrap text-muted-foreground">{formatDate(tweet.created_at)}</td>
-      <td className="p-3">
-        <div role="group" aria-label="Review decision" className="inline-flex gap-1">
+      <td className="p-3 whitespace-nowrap text-muted-foreground max-md:col-start-2 max-md:py-0 max-md:pl-0">
+        {formatDate(tweet.created_at)}
+      </td>
+      <td className="p-3 max-md:col-start-2 max-md:py-1 max-md:pl-0">
+        <div role="group" aria-label="Actions" className="inline-flex gap-1">
           <Button
             size="xs"
             variant={decision === "keep" ? "secondary" : "ghost"}
             aria-pressed={decision === "keep"}
-            onClick={() => onMark(tweet.id, decision === "keep" ? null : "keep")}
+            onClick={() => onKeep(tweet.id)}
           >
             <Check /> Keep
           </Button>
           <Button
             size="xs"
-            variant={decision === "remove" ? "destructive" : "ghost"}
-            aria-pressed={decision === "remove"}
-            onClick={() => onMark(tweet.id, decision === "remove" ? null : "remove")}
+            variant="ghost"
+            className="text-destructive hover:text-destructive"
+            aria-label="Delete this tweet"
+            onClick={() => onRemove(tweet.id)}
+            disabled={deleted === "deleted"}
           >
-            <X /> Remove
+            <Trash2 /> Remove
           </Button>
         </div>
       </td>
-      <td className="p-3">
+      <td className="p-3 max-md:col-start-2 max-md:py-1 max-md:pl-0">
         {tweet.url && (
           <a
             href={tweet.url}
             target="_blank"
             rel="noreferrer"
-            className="text-muted-foreground hover:text-primary"
+            className="relative inline-flex text-muted-foreground hover:text-primary after:absolute after:-inset-2.5 after:content-['']"
             aria-label="Open on X"
           >
             <ExternalLink className="size-4" />
@@ -198,7 +212,7 @@ export default function ResultsPage() {
   const [reviews, setReviews] = useState<Reviews>({})
   const [decisionFilter, setDecisionFilter] = useState(ALL)
   const [kindFilter, setKindFilter] = useState(ALL)
-  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetIds, setSheetIds] = useState<string[] | null>(null)
   const [deleted, setDeleted] = useState<Record<string, DeleteResult>>({})
   const [resuming, setResuming] = useState(false)
   const table = useRef<HTMLTableSectionElement>(null)
@@ -248,11 +262,12 @@ export default function ResultsPage() {
     }
     window.history.replaceState(null, "", `/results?run=${runId}`)
     let cancelled = false
-    api<{ meta: RunMeta; rows: Tweet[] }>(`/api/runs/${runId}`)
+    api<{ meta: RunMeta; rows: Tweet[]; deleted?: string[] }>(`/api/runs/${runId}`)
       .then((r) => {
         if (cancelled) return
         setRows(r.rows)
         setMeta(r.meta)
+        setDeleted(Object.fromEntries((r.deleted ?? []).map((id) => [id, "deleted" as const])))
       })
       .catch((e) => {
         if (cancelled) return
@@ -276,6 +291,7 @@ export default function ResultsPage() {
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase()
     return (rows ?? [])
+      .filter((r) => deleted[r.id] !== "deleted")
       .filter((r) => !query || r.matched_keyword === query)
       .filter((r) => kindFilter === ALL || (r.kind || "post") === kindFilter)
       .filter((r) => {
@@ -289,15 +305,11 @@ export default function ResultsPage() {
           r.author.toLowerCase().includes(needle),
       )
       .sort((a, b) => (newestFirst ? -1 : 1) * a.created_at.localeCompare(b.created_at))
-  }, [rows, search, query, newestFirst, kindFilter, decisionFilter, reviews])
+  }, [rows, search, query, newestFirst, kindFilter, decisionFilter, reviews, deleted])
 
   const shown = visible.slice(0, limit)
+  const authors = useMemo(() => [...new Set((rows ?? []).map((r) => r.author))], [rows])
   const kinds = useMemo(() => [...new Set((rows ?? []).map((r) => r.kind || "post"))], [rows])
-  const removeIds = useMemo(
-    () => (rows ?? []).filter((r) => reviews[r.id]?.decision === "remove" && deleted[r.id] !== "deleted"),
-    [rows, reviews, deleted],
-  )
-
   const applyMarks = useCallback((marks: { id: string; decision: Decision | null }[]) => {
     setReviews((prev) => {
       const next = { ...prev }
@@ -318,20 +330,27 @@ export default function ResultsPage() {
     [applyMarks],
   )
 
-  function markSelected(decision: Decision) {
+  function keepSelected() {
     const ids = [...selected]
     const previous = ids.map((id) => ({ id, decision: reviews[id]?.decision ?? null }))
-    applyMarks(ids.map((id) => ({ id, decision })))
+    applyMarks(ids.map((id) => ({ id, decision: "keep" as const })))
     setSelected(new Set())
-    toast(`Marked ${ids.length} as ${decision === "keep" ? "keep" : "remove"}.`, {
+    toast(`Kept ${ids.length} ${ids.length === 1 ? "tweet" : "tweets"}.`, {
       action: { label: "Undo", onClick: () => applyMarks(previous) },
     })
   }
 
+  const toggleKeep = useCallback(
+    (id: string) => mark(id, reviews[id]?.decision === "keep" ? null : "keep"),
+    [mark, reviews],
+  )
+  const askRemove = useCallback((id: string) => setSheetIds([id]), [])
+
   const handleResults = useCallback((results: Record<string, DeleteResult>) => {
     setDeleted((d) => ({ ...d, ...results }))
+    setSelected((s) => new Set([...s].filter((id) => results[id] !== "deleted")))
   }, [])
-  const closeSheet = useCallback(() => setSheetOpen(false), [])
+  const closeSheet = useCallback(() => setSheetIds(null), [])
 
   async function resume() {
     if (!runId) return
@@ -431,22 +450,12 @@ export default function ResultsPage() {
       <PageHeader
         step="Step 4"
         title="Review results"
-        description="Mark each tweet Keep or Remove. Your decisions are remembered across runs. Nothing is deleted until you confirm."
-        action={
-          <Button
-            variant="destructive"
-            size="lg"
-            className="px-4"
-            disabled={!runId || removeIds.length === 0}
-            onClick={() => setSheetOpen(true)}
-          >
-            <Trash2 /> Delete {removeIds.length || ""} marked…
-          </Button>
-        }
+        description="Tick the tweets you want gone, or press Remove on one. Keep marks a tweet as fine and remembers it across runs. Nothing is deleted until you confirm."
       />
-      {runId && sheetOpen && (
+      {runId && sheetIds && (
         <DeleteSheet
           runId={runId}
+          ids={sheetIds}
           onClose={closeSheet}
           onResults={handleResults}
         />
@@ -520,8 +529,9 @@ export default function ResultsPage() {
           </aside>
 
           <section data-reveal className="min-w-0 rounded-2xl bg-card ring-1 ring-foreground/6">
-            <div className="flex flex-wrap items-center gap-2 border-b p-3">
-              <div className="relative min-w-48 flex-1">
+            <div className="space-y-2 border-b p-3">
+              <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-64 flex-[3_1_24rem]">
                 <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
@@ -533,6 +543,14 @@ export default function ResultsPage() {
                   className="pl-8"
                 />
               </div>
+              <Button variant="outline" onClick={() => setNewestFirst((v) => !v)}>
+                <ArrowDownUp /> {newestFirst ? "Newest" : "Oldest"}
+              </Button>
+              <Button variant="outline" onClick={exportCsv} disabled={!visible.length}>
+                <Download /> Export {selected.size ? `${selected.size} selected` : visible.length}
+              </Button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
               {showQuery && (
                 <Select
                   items={[
@@ -602,22 +620,17 @@ export default function ResultsPage() {
                   </SelectContent>
                 </Select>
               )}
-              <Button variant="outline" onClick={() => setNewestFirst((v) => !v)}>
-                <ArrowDownUp /> {newestFirst ? "Newest" : "Oldest"}
-              </Button>
-              <Button variant="outline" onClick={exportCsv} disabled={!visible.length}>
-                <Download /> Export {selected.size ? `${selected.size} selected` : visible.length}
-              </Button>
+              </div>
             </div>
 
             {selected.size > 0 && (
               <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2 text-sm">
                 <span className="mr-auto tabular-nums">{selected.size} selected</span>
-                <Button size="sm" variant="outline" onClick={() => markSelected("keep")}>
+                <Button size="sm" variant="outline" onClick={keepSelected}>
                   <Check /> Keep
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => markSelected("remove")}>
-                  <X /> Remove
+                <Button size="sm" variant="destructive" onClick={() => setSheetIds([...selected])}>
+                  <Trash2 /> Delete {selected.size}…
                 </Button>
               </div>
             )}
@@ -644,9 +657,9 @@ export default function ResultsPage() {
               <p className="p-6 text-sm text-muted-foreground">No tweets match.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="text-left text-xs text-muted-foreground">
-                    <tr className="border-b">
+                <table className="w-full text-sm max-md:block">
+                  <thead className="text-left text-xs text-muted-foreground max-md:block">
+                    <tr className="border-b max-md:flex max-md:items-center max-md:gap-1">
                       <th className="w-10 p-3">
                         <Checkbox
                           checked={allVisibleSelected}
@@ -656,13 +669,16 @@ export default function ResultsPage() {
                           aria-label="Select all"
                         />
                       </th>
-                      <th className="p-3 font-normal">Tweet</th>
-                      <th className="w-32 p-3 font-normal">Date</th>
-                      <th className="w-40 p-3 font-normal">Review</th>
-                      <th className="w-10 p-3" />
+                      <th className="p-3 font-normal">
+                        <span className="md:hidden">Select all</span>
+                        <span className="max-md:hidden">Tweet</span>
+                      </th>
+                      <th className="w-32 p-3 font-normal max-md:hidden">Date</th>
+                      <th className="w-40 p-3 font-normal max-md:hidden">Review</th>
+                      <th className="w-10 p-3 max-md:hidden" />
                     </tr>
                   </thead>
-                  <tbody ref={table} className="divide-y">
+                  <tbody ref={table} className="divide-y max-md:block">
                     {shown.map((r) => (
                       <TweetRow
                         key={r.id}
@@ -671,10 +687,12 @@ export default function ResultsPage() {
                         search={search}
                         selected={selected.has(r.id)}
                         showQuery={showQuery}
+                        showAuthor={authors.length > 1}
                         decision={reviews[r.id]?.decision}
                         deleted={deleted[r.id]}
                         onToggle={toggle}
-                        onMark={mark}
+                        onKeep={toggleKeep}
+                        onRemove={askRemove}
                       />
                     ))}
                   </tbody>

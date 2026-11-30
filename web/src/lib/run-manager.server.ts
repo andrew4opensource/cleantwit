@@ -91,10 +91,11 @@ export function startResume(runId: string): ActiveRun {
   return launch("search", ["search", "--resume", runId, "--json"])
 }
 
-export function startDelete(runId: string, limit: number): ActiveRun {
+export function startDelete(runId: string, ids: string[], limit: number): ActiveRun {
   return launch("delete", [
     "delete",
     runId,
+    ...ids.flatMap((id) => ["--id", id]),
     "--execute",
     "--yes",
     "--json",
