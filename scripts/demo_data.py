@@ -35,22 +35,35 @@ QUERIES = [
 ]
 
 
-def main(home: Path) -> None:
-    base = home / "runs"
-    random.seed(7)
+def fake_rows(count: int) -> list[dict]:
     start = datetime(2015, 3, 1, tzinfo=timezone.utc)
     rows = []
-    for i, text in enumerate(TWEETS):
+    for i in range(count):
+        text = TWEETS[i % len(TWEETS)]
         when = start + timedelta(days=random.randint(0, 3000), minutes=random.randint(0, 1440))
         tweet_id = str(1_000_000_000_000_000_000 + i * 7919)
-        rows.append({
-            "id": tweet_id,
-            "author": HANDLE,
-            "created_at": when.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "text": text,
-            "url": f"https://x.com/{HANDLE}/status/{tweet_id}",
-            "matched_keyword": QUERIES[i % len(QUERIES)],
-        })
+        rows.append(
+            {
+                "id": tweet_id,
+                "author": HANDLE,
+                "created_at": when.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                "text": text,
+                "url": f"https://x.com/{HANDLE}/status/{tweet_id}",
+                "matched_keyword": QUERIES[i % len(QUERIES)],
+            }
+        )
+    return rows
+
+
+def main(home: Path, large: int = 0) -> None:
+    base = home / "runs"
+    random.seed(7)
+    if large:
+        big = runs.create_run(QUERIES, max_tweets=3000, live=False, base=base)
+        write_csv(str(big / runs.RESULTS), fake_rows(large))
+        runs.finish_run(big, total=large, status="done")
+        print(f"Seeded a {large}-row run in {big}")
+    rows = fake_rows(len(TWEETS))
     path = runs.create_run(QUERIES, max_tweets=3000, live=False, base=base)
     write_csv(str(path / runs.RESULTS), rows)
     runs.finish_run(path, total=len(rows), status="done")
@@ -71,4 +84,7 @@ def main(home: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else ".demo-home").resolve())
+    args = sys.argv[1:]
+    large = int(args[args.index("--large") + 1]) if "--large" in args else 0
+    home = next((a for a in args if not a.startswith("--") and not a.isdigit()), ".demo-home")
+    main(Path(home).resolve(), large)
