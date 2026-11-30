@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an idea
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do that cleantwit doesn't help with?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idea
+      description: How you imagine it working. Note anything that would break the read-only or local-only constraints.
+  - type: checkboxes
+    id: preset
+    attributes:
+      label: Type
+      options:
+        - label: This is a new preset language or word list

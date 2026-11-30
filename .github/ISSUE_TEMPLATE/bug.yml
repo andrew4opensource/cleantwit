@@ -1,0 +1,34 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't paste tweets, handles or CSV contents you don't want public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, what you got.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: cleantwit doctor output
+      render: text
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: OS, Chrome, `cleantwit --version`, `node -v`
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options: [CLI, Web UI, Install, Other]
+    validations:
+      required: true
