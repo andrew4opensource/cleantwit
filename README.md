@@ -144,9 +144,9 @@ Start from [`keywords.example.txt`](keywords.example.txt). Output columns: `id, 
 
 Deleting is a separate step and never happens by accident:
 
-1. Mark tweets **Remove** in Results (or `cleantwit review --mark ID:remove`). Only marked tweets are ever deleted.
-2. `cleantwit delete RUN_ID` is a **dry run**. It lists what would be deleted and touches nothing.
-3. `--execute` asks you to type `delete N`. It pauses 6 to 15 seconds between tweets, does at most 50 per session (`--limit`), and stops after 3 failures in a row.
+1. In Results, tick the tweets you want gone and press **Delete N**, or press **Remove** on a single tweet. Every deletion opens a confirmation dialog. Only tweets you picked are ever deleted.
+2. On the command line, `cleantwit delete RUN_ID --id TWEET_ID` (or the tweets marked with `cleantwit review --mark ID:remove`) is a **dry run**. It lists what would be deleted and touches nothing.
+3. `--execute` asks you to type `delete N`. In the UI the typed confirmation and a block-risk warning appear when you delete more than 5 tweets at once. It pauses 6 to 15 seconds between tweets, does at most 50 per session (`--limit`), and stops after 3 failures in a row.
 4. Every attempt, with the full tweet text, is appended to `~/.cleantwit/delete-log.ndjson`. Tweets already deleted are skipped on re-runs.
 
 It acts only on tweets X offers a Delete option for, which are your own. Deleting is permanent. Automated deletion can break X's terms; start with a small batch. The delete click path can't be tested without a live account, so confirm it on a throwaway tweet first. See [ADR 0003](specs/decisions/0003-reviewed-delete-flow.md).

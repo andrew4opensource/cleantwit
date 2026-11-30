@@ -18,7 +18,7 @@ Delete the tweets you marked `remove`, with a dry run, a typed confirmation, rat
 ## Acceptance criteria
 
 - [x] **AC1**: Given no `--execute`, then `delete` prints the plan, touches no browser and writes no log entry. (`test_plan_is_dry_run_and_only_marked`)
-- [x] **AC2**: Given tweets marked `remove` and others not, then only the marked ones are in the plan. (`test_plan_is_dry_run_and_only_marked`)
+- [x] **AC2**: Given tweets picked by `--id` or marked `remove` and others not, then only the picked ones are in the plan. (`test_plan_is_dry_run_and_only_marked`, `test_cmd_delete_explicit_ids_override_marks`)
 - [x] **AC3**: Given an id already `deleted` in the log, then it is skipped. (`test_plan_skips_already_deleted`)
 - [x] **AC4**: Given `--limit 2`, then at most 2 deletions run. (`test_plan_limit`)
 - [x] **AC5**: Given confirmation text that is not exactly `delete N`, then nothing runs. (`test_confirmation_phrase`)
@@ -29,9 +29,9 @@ Delete the tweets you marked `remove`, with a dry run, a typed confirmation, rat
 
 ## UX
 
-CLI: `cleantwit delete RUN_ID [--execute] [--yes] [--limit N] [--json]`.
+CLI: `cleantwit delete RUN_ID [--id TWEET_ID]... [--execute] [--yes] [--limit N] [--json]`.
 
-Web: a Delete step in Results: summary sheet (count, estimated time, "this cannot be undone"), dry-run list, typed confirmation, live progress, Stop, link to the log.
+Web: tick tweets and press Delete N, or press Remove on one row. A dialog shows the count, estimated time and "cannot be undone" with the dry-run list; above 5 tweets it adds a rate-limit and block warning and a typed confirmation. Then live progress, Stop and a link to the log.
 
 ## Data
 
