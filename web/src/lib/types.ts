@@ -4,6 +4,7 @@ export type Doctor = {
   chrome_found: boolean
   debug_port: number
   reachable: boolean
+  windows: number | null
   logged_in: boolean | null
   runs_dir: string
   error: string | null

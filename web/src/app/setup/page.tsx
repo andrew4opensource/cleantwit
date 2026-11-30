@@ -63,20 +63,26 @@ export default function SetupPage() {
     [],
   )
 
+  const ready = Boolean(doctor?.reachable && doctor.logged_in)
+  const running = Boolean(doctor?.reachable)
+  const noWindow = running && doctor?.windows === 0
+
   useEffect(() => {
     const first = setTimeout(refresh, 0)
-    const poll = setInterval(refresh, 3000)
+    const poll = setInterval(refresh, ready ? 15000 : 3000)
     return () => {
       clearTimeout(first)
       clearInterval(poll)
     }
-  }, [refresh])
+  }, [refresh, ready])
 
   async function launch() {
     setLaunching(true)
     try {
       await api("/api/chrome", { method: "POST" })
-      toast.success("Chrome launched. Log into x.com in the new window.")
+      toast.success(
+        running ? "Opened x.com in the cleantwit Chrome." : "Chrome launched. Log into x.com in the new window.",
+      )
       await refresh()
     } catch (e) {
       toast.error((e as Error).message)
@@ -87,7 +93,6 @@ export default function SetupPage() {
 
   const s = (v: boolean | null | undefined): State =>
     doctor === null ? "pending" : v ? "ok" : "fail"
-  const ready = Boolean(doctor?.reachable && doctor.logged_in)
 
   return (
     <Reveal>
@@ -111,25 +116,36 @@ export default function SetupPage() {
           }
         />
         <Row
-          state={s(doctor?.reachable)}
+          state={noWindow ? "fail" : s(doctor?.reachable)}
           title={`Debug Chrome running on port ${doctor?.debug_port ?? 9222}`}
-          body="Starts Chrome with remote debugging and a dedicated profile in ~/.cleantwit/chrome-profile."
+          body={
+            noWindow
+              ? "Chrome is still running but every window is closed. Open a new one."
+              : "Starts Chrome with remote debugging and a dedicated profile in ~/.cleantwit/chrome-profile."
+          }
         >
-          {doctor && !doctor.reachable && (
-            <Button onClick={launch} disabled={launching || !doctor.chrome_found}>
-              {launching && <Loader2 className="animate-spin" />} Launch Chrome
+          {doctor && (
+            <Button
+              onClick={launch}
+              variant={running && !noWindow ? "outline" : "default"}
+              disabled={launching || (!running && !doctor.chrome_found)}
+            >
+              {launching && <Loader2 className="animate-spin" />}
+              {running ? "Open window" : "Launch Chrome"}
             </Button>
           )}
         </Row>
         <Row
-          state={doctor?.reachable ? s(doctor.logged_in) : doctor === null ? "pending" : "fail"}
+          state={running ? s(doctor?.logged_in) : doctor === null ? "pending" : "fail"}
           title="Logged into x.com"
           body={
-            doctor?.reachable
-              ? doctor.logged_in
+            !running
+              ? "Waiting for Chrome."
+              : doctor?.logged_in
                 ? "Session found. It's remembered for next time."
-                : "Log into x.com in the cleantwit Chrome window. This page updates on its own."
-              : "Waiting for Chrome."
+                : noWindow || doctor?.logged_in === null
+                  ? "Open a Chrome window so cleantwit can check your session."
+                  : "Log into x.com in the cleantwit Chrome window, with a password or Google. This page updates on its own."
           }
         />
       </div>
