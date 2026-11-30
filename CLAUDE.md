@@ -21,7 +21,8 @@ web/  Next.js route handlers ── SSE ──► React pages (Setup · Queries 
 - `cli/src/cleantwit/`
   - `__main__.py`: argparse subcommands `search`, `chrome`, `doctor`, `runs`, `presets`, `ui`. `--json` prints one JSON object per line.
   - `scraper.py`: search loop. DOM selectors (`article`, `a[href*="/status/"]`, `div[data-testid="tweetText"]`, `time`) are brittle against X markup changes; check them first when scraping breaks. Dedup by tweet id; a query ends after 6 stalled scrolls or `--max-tweets`.
-  - `chrome.py`: find/launch Chrome, `/json/version` reachability, login check via the `auth_token` cookie.
+  - `chrome.py`: find/launch Chrome, `/json/version` reachability, open tab count (`/json/list`), `open_window` (`PUT /json/new`) for a Chrome that's running with every window closed (macOS keeps the app alive).
+  - `cdp.py`: tiny stdlib WebSocket client for browser-level CDP calls. The login check uses it (`Storage.getCookies`, looks for `auth_token`) instead of Playwright: Playwright's `connect_over_cdp` attaches to every tab and pauses popups, which made Google sign-in reload while the Setup page polled. Only `search` may attach Playwright.
   - `runs.py`: `runs/<id>/{results.csv,queries.txt,run.json}`. `paths.py` honours `CLEANTWIT_HOME`.
   - `presets.py` + `wordlists/{en,id}.json`: word lists → `from:handle (a OR b)` queries, chunked at 450 chars. `web/src/lib/queries.ts` mirrors `build_queries`; keep them identical.
   - SIGTERM is turned into KeyboardInterrupt so the web Stop button keeps partial results.

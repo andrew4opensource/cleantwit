@@ -27,7 +27,9 @@ The `cleantwit` command runs X searches in the user's debug Chrome, collects mat
 - [x] **AC3**: Given a run is interrupted (Ctrl+C or SIGTERM), when it stops, then tweets collected so far are written and the run status is `stopped`. (manual)
 - [x] **AC4**: Given `--json`, when search runs, then stdout is NDJSON events only. (manual, exercised by the web UI)
 - [x] **AC5**: Given a run finishes, then `runs/<id>/` holds `results.csv`, `queries.txt` and `run.json`. (`test_create_list_finish_read`)
-- [x] **AC6**: `cleantwit chrome` starts Chrome with `--user-data-dir=~/.cleantwit/chrome-profile`, and `doctor` reports Chrome found, port reachable and x.com login. (manual)
+- [x] **AC6**: `cleantwit chrome` starts Chrome with `--user-data-dir=~/.cleantwit/chrome-profile`, and `doctor` reports Chrome found, port reachable, open tab count and x.com login. (manual)
+- [x] **AC7**: Given the debug Chrome is running with no windows, when `cleantwit chrome` runs, then it opens an x.com tab in that instance instead of reporting it's already running. (manual, throwaway instance on port 9333)
+- [x] **AC8**: `doctor` never attaches Playwright to the browser, so polling doesn't disturb a sign-in in progress. (`test_cdp.py` for the WebSocket client; manual Google sign-in)
 
 ## UX
 
@@ -57,5 +59,5 @@ CSV columns: `id, author, created_at, text, url, matched_keyword`.
 
 ## Implementation notes
 
-- `cli/src/cleantwit/__main__.py` (argparse subcommands), `scraper.py` (search loop, unchanged DOM selectors from the original script), `chrome.py`, `runs.py`, `paths.py`.
+- `cli/src/cleantwit/__main__.py` (argparse subcommands), `cdp.py` (stdlib browser-level CDP client), `scraper.py` (search loop, unchanged DOM selectors from the original script), `chrome.py`, `runs.py`, `paths.py`.
 - Tests: `cli/tests/test_scraper.py`, `test_runs.py`.

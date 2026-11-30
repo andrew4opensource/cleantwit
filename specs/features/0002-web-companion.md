@@ -22,7 +22,7 @@ related: [0001, 0003, 0002-web-cli-bridge-via-ndjson]
 
 ## Acceptance criteria
 
-- [x] **AC1**: Setup polls `doctor` every 3 s and shows Chrome found / debug port / logged-in states, with a Launch Chrome button. (manual)
+- [x] **AC1**: Setup polls `doctor` every 3 s (15 s once ready) and shows Chrome found / debug port / logged-in states. The button reads Launch Chrome when it isn't running and Open window when it is, including the macOS case where every window was closed. (manual)
 - [x] **AC2**: Queries saves handle, categories, extra words, dates, custom queries and run options to `~/.cleantwit/queries.json`, and previews the exact query lines. (manual)
 - [x] **AC3**: Run starts one run at a time, streams events over SSE, shows per-query counts, and Stop sends SIGTERM so partial results are kept. (manual; error path verified with Chrome down)
 - [x] **AC4**: Results lists past runs and shows a searchable, sortable, filterable table with links to each tweet and CSV export of filtered or selected rows. (manual, demo data)
