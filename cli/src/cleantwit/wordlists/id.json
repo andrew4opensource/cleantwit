@@ -25,12 +25,7 @@
         "cok",
         "jancok",
         "jancuk",
-        "bacot",
-        "kontol",
-        "kntl",
-        "memek",
-        "ngentot",
-        "ngentd"
+        "bacot"
       ]
     },
     {
@@ -46,46 +41,14 @@
         "dongo",
         "otak udang",
         "sinting",
-        "gila",
-        "cacat",
-        "autis"
-      ]
-    },
-    {
-      "id": "sara",
-      "label": "Hinaan SARA",
-      "words": [
-        "aseng",
-        "nig",
-        "bencong",
-        "banci",
-        "boti"
+        "gila"
       ]
     },
     {
       "id": "sensitif",
       "label": "Topik sensitif (bisa menandai twit netral)",
       "words": [
-        "rasis",
-        "kafir",
-        "cina",
-        "gay",
-        "gei",
-        "homo",
-        "lgbt"
-      ]
-    },
-    {
-      "id": "dewasa",
-      "label": "Konten dewasa",
-      "words": [
-        "sange",
-        "bokep",
-        "coli",
-        "colmek",
-        "lendir",
-        "toket",
-        "open bo"
+        "rasis"
       ]
     },
     {

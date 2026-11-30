@@ -17,7 +17,6 @@
         "ass",
         "asshole",
         "damn",
-        "dick",
         "piss",
         "crap",
         "wtf",
@@ -34,8 +33,6 @@
         "dumb",
         "moron",
         "loser",
-        "retard",
-        "retarded",
         "ugly",
         "pathetic",
         "trash",
@@ -43,39 +40,10 @@
       ]
     },
     {
-      "id": "slurs",
-      "label": "Slurs & hate",
-      "words": [
-        "fag",
-        "faggot",
-        "nigga",
-        "nigger",
-        "tranny",
-        "spic",
-        "chink",
-        "kike",
-        "dyke"
-      ]
-    },
-    {
       "id": "sensitive",
       "label": "Sensitive topics (may flag neutral tweets)",
       "words": [
-        "gay",
         "racist"
-      ]
-    },
-    {
-      "id": "nsfw",
-      "label": "NSFW",
-      "words": [
-        "sex",
-        "horny",
-        "nudes",
-        "porn",
-        "boobs",
-        "thicc",
-        "nsfw"
       ]
     },
     {
