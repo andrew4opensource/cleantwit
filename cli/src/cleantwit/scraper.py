@@ -3,14 +3,38 @@ import random
 import re
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-FIELDS = ["id", "author", "created_at", "text", "url", "matched_keyword"]
+from .context import find_matches, is_safe
+
+FIELDS = [
+    "id",
+    "author",
+    "created_at",
+    "text",
+    "url",
+    "matched_keyword",
+    "kind",
+    "matched_terms",
+    "safe",
+]
 CDP_URL = "http://localhost:9222"
 MAX_STALLS = 6
 
 EventHandler = Callable[[dict], None]
+Checkpoint = Callable[[list[dict], list[str]], None]
+
+
+@dataclass
+class SearchOptions:
+    max_tweets: int = 3000
+    live: bool = False
+    safe_phrases: tuple[str, ...] = ()
+    keep_safe: bool = False
+    default_kind: str = "post"
+
 
 TWITTER_EPOCH_MS = 1288834974657
 
@@ -40,6 +64,7 @@ EXTRACT_JS = r"""
         href: own ? own.getAttribute('href') : null,
         text: textEl ? textEl.innerText : '',
         datetime: timeEl ? timeEl.getAttribute('datetime') : '',
+        quote: !!a.querySelector('article'),
       };
     });
 }
@@ -73,7 +98,9 @@ def snowflake_time(tweet_id: str) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
 
 
-def build_row(item: dict, keyword: str) -> dict | None:
+def build_row(
+    item: dict, keyword: str, terms: list[str] | None = None, default_kind: str = "post"
+) -> dict | None:
     href = item.get("href")
     tweet_id = extract_tweet_id(href)
     if not tweet_id:
@@ -86,7 +113,78 @@ def build_row(item: dict, keyword: str) -> dict | None:
         "text": text,
         "url": f"https://x.com{href}",
         "matched_keyword": keyword,
+        "kind": "quote" if item.get("quote") else default_kind,
+        "matched_terms": ", ".join(find_matches(text, terms or [])),
+        "safe": "",
     }
+
+
+_OPERATORS = {"or", "and"}
+
+
+def query_terms(query: str) -> list[str]:
+    terms: list[str] = []
+
+    def take_phrase(m: re.Match) -> str:
+        if not m.group(1):
+            terms.append(m.group(2))
+        return " "
+
+    rest = re.sub(r'(-?)"([^"]+)"', take_phrase, query)
+    for raw in re.split(r"[\s()]+", rest):
+        token = raw.strip()
+        if not token or token.startswith("-") or ":" in token:
+            continue
+        if token.lower() in _OPERATORS:
+            continue
+        word = re.sub(r"^[^\w@#]+|[^\w]+$", "", token)
+        if word:
+            terms.append(word)
+    return list(dict.fromkeys(t.casefold() for t in terms))
+
+
+def text_matches(text: str, terms: list[str]) -> bool:
+    return not terms or bool(find_matches(text, terms))
+
+
+def diagnose_items(items: list[dict]) -> dict:
+    articles = len(items)
+    with_permalink = sum(1 for i in items if extract_tweet_id(i.get("href")))
+    with_text = sum(1 for i in items if (i.get("text") or "").strip())
+    broken: list[str] = []
+    if articles == 0:
+        broken.append("articles")
+    elif with_permalink == 0:
+        broken.append("permalink")
+    elif with_text * 4 < with_permalink:
+        broken.append("text")
+    return {
+        "ok": not broken,
+        "articles": articles,
+        "with_permalink": with_permalink,
+        "with_text": with_text,
+        "broken": broken,
+    }
+
+
+def check_selectors(cdp_url: str = CDP_URL, query: str = "the") -> dict:
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.connect_over_cdp(cdp_url)
+        except Exception as e:
+            raise ChromeNotReachable(str(e)) from e
+        context = browser.contexts[0] if browser.contexts else browser.new_context()
+        page = context.new_page()
+        try:
+            page.goto(search_url(query, live=False))
+            human_delay(3, 5)
+            if "/i/flow/login" in page.url or "/login" in page.url:
+                return {**diagnose_items([]), "broken": ["login"], "ok": False}
+            return diagnose_items(page.evaluate(EXTRACT_JS))
+        finally:
+            page.close()
 
 
 def load_keywords(path: str) -> list[str]:
@@ -115,34 +213,42 @@ def search_url(keyword: str, live: bool) -> str:
     return f"https://x.com/search?q={quote(keyword)}&src=typed_query{tab}"
 
 
-def search_keyword(page, keyword, seen_ids, rows, max_tweets, live, on_event=_noop):
-    page.goto(search_url(keyword, live))
+def search_keyword(page, keyword, seen_ids, rows, options, on_event=_noop):
+    page.goto(search_url(keyword, options.live))
     human_delay(2, 4)
 
+    terms = query_terms(keyword)
     start_count = len(rows)
     pending_text: dict[str, dict] = {}
     stall_count = 0
     last_count = len(rows)
 
-    while len(rows) < max_tweets and stall_count < MAX_STALLS:
+    while len(rows) < options.max_tweets and stall_count < MAX_STALLS:
         try:
             items = page.evaluate(EXTRACT_JS)
         except Exception:
             items = []
         for item in items:
-            row = build_row(item, keyword)
+            row = build_row(item, keyword, terms, options.default_kind)
             if row is None:
                 continue
             if row["id"] in seen_ids:
-                # Articles can be captured before their text renders; fill it in on a later pass.
                 if row["text"] and row["id"] in pending_text:
                     pending_text.pop(row["id"])["text"] = row["text"]
                 continue
+            if terms and not row["matched_terms"]:
+                continue
+            if terms and is_safe(
+                row["text"], row["matched_terms"].split(", "), options.safe_phrases
+            ):
+                if not options.keep_safe:
+                    continue
+                row["safe"] = "1"
             seen_ids.add(row["id"])
             rows.append(row)
             if not row["text"]:
                 pending_text[row["id"]] = row
-            if len(rows) >= max_tweets:
+            if len(rows) >= options.max_tweets:
                 break
 
         page.mouse.wheel(0, random.randint(800, 1400))
@@ -162,12 +268,22 @@ def search_keyword(page, keyword, seen_ids, rows, max_tweets, live, on_event=_no
     return len(rows) - start_count
 
 
-def run_search(keywords, max_tweets, live, on_event=_noop, cdp_url=CDP_URL):
+def run_search(
+    keywords,
+    options,
+    on_event=_noop,
+    cdp_url=CDP_URL,
+    rows=None,
+    completed=None,
+    on_checkpoint: Checkpoint | None = None,
+):
     from playwright.sync_api import sync_playwright
 
-    seen_ids: set[str] = set()
-    rows: list[dict] = []
+    rows = [] if rows is None else rows
+    completed = [] if completed is None else completed
+    seen_ids: set[str] = {r["id"] for r in rows}
     interrupted = False
+    total_queries = len(keywords)
 
     try:
         with sync_playwright() as p:
@@ -180,19 +296,22 @@ def run_search(keywords, max_tweets, live, on_event=_noop, cdp_url=CDP_URL):
             page = context.new_page()
             try:
                 for index, keyword in enumerate(keywords):
-                    if len(rows) >= max_tweets:
+                    if keyword in completed:
+                        continue
+                    if len(rows) >= options.max_tweets:
                         break
                     on_event(
                         {
                             "type": "query_start",
                             "keyword": keyword,
                             "index": index,
-                            "count": len(keywords),
+                            "count": total_queries,
                         }
                     )
-                    found = search_keyword(
-                        page, keyword, seen_ids, rows, max_tweets, live, on_event
-                    )
+                    found = search_keyword(page, keyword, seen_ids, rows, options, on_event)
+                    completed.append(keyword)
+                    if on_checkpoint:
+                        on_checkpoint(rows, completed)
                     on_event(
                         {
                             "type": "query_done",

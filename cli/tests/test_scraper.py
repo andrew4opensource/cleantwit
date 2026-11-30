@@ -49,8 +49,56 @@ def test_build_row_uses_datetime_then_falls_back_to_id():
         "text": "a b c",
         "url": f"https://x.com/me/status/{tweet_id}",
         "matched_keyword": "q",
+        "kind": "post",
+        "matched_terms": "",
+        "safe": "",
     }
     item = {"href": "/me/status/5", "text": "", "datetime": "2020-01-01T00:00:00Z"}
     explicit = build_row(item, "q")
     assert explicit["created_at"] == "2020-01-01T00:00:00Z"
     assert build_row({"href": None, "text": "x"}, "q") is None
+
+
+def test_query_terms_skips_operators_and_negations():
+    from cleantwit.scraper import query_terms
+
+    q = 'from:me (Fuck OR "hate my job" OR -safe) until:2020-01-01'
+    assert sorted(query_terms(q)) == ["fuck", "hate my job"]
+
+
+def test_text_matches_whole_words_only():
+    from cleantwit.scraper import text_matches
+
+    assert text_matches("well, FUCK that", ["fuck"])
+    assert not text_matches("classic and glass", ["ass"])
+    assert not text_matches("thanks for the help", ["fuck", "hate my job"])
+    assert text_matches("anything", [])
+
+
+def test_build_row_kind_and_matched_terms():
+    from cleantwit.scraper import build_row
+
+    item = {"href": "/me/status/5", "text": "Fuck this and shit", "quote": True}
+    row = build_row(item, "q", ["fuck", "shit", "ass"], default_kind="reply")
+    assert row["kind"] == "quote"
+    assert row["matched_terms"] == "fuck, shit"
+    plain = build_row({"href": "/me/status/5", "text": "x"}, "q", [], default_kind="reply")
+    assert plain["kind"] == "reply"
+
+
+def test_diagnose_items_ok():
+    from cleantwit.scraper import diagnose_items
+
+    items = [{"href": "/a/status/1", "text": "hi"}, {"href": "/a/status/2", "text": ""}]
+    report = diagnose_items(items)
+    assert report["ok"] and report["articles"] == 2 and report["with_permalink"] == 2
+
+
+def test_diagnose_items_flags_missing_fields():
+    from cleantwit.scraper import diagnose_items
+
+    assert diagnose_items([])["broken"] == ["articles"]
+    no_links = diagnose_items([{"href": None, "text": "hi"}] * 3)
+    assert no_links["broken"] == ["permalink"]
+    no_text = diagnose_items([{"href": f"/a/status/{i}", "text": ""} for i in range(8)])
+    assert no_text["broken"] == ["text"] and not no_text["ok"]

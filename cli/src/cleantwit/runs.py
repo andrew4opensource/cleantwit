@@ -1,12 +1,15 @@
 import csv
 import json
+import os
 import re
 import shutil
-from dataclasses import asdict, dataclass
+import sys
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
 
 from .paths import runs_dir
+from .scraper import write_csv
 
 RESULTS = "results.csv"
 QUERIES = "queries.txt"
@@ -23,6 +26,30 @@ class RunMeta:
     total: int
     max_tweets: int
     live: bool
+    completed_queries: list[str] = field(default_factory=list)
+    source: str = "search"
+    pid: int | None = None
+
+
+def pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel32.CloseHandle(handle)
+        return bool(ok) and code.value == 259
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def new_run_id(now: datetime | None = None) -> str:
@@ -30,7 +57,13 @@ def new_run_id(now: datetime | None = None) -> str:
     return now.strftime("%Y%m%d-%H%M%S")
 
 
-def create_run(queries: list[str], max_tweets: int, live: bool, base: Path | None = None) -> Path:
+def create_run(
+    queries: list[str],
+    max_tweets: int,
+    live: bool,
+    base: Path | None = None,
+    source: str = "search",
+) -> Path:
     base = base or runs_dir()
     base.mkdir(parents=True, exist_ok=True)
     run_id = new_run_id()
@@ -52,6 +85,8 @@ def create_run(queries: list[str], max_tweets: int, live: bool, base: Path | Non
             total=0,
             max_tweets=max_tweets,
             live=live,
+            source=source,
+            pid=os.getpid(),
         ),
     )
     return path
@@ -63,9 +98,14 @@ def write_meta(path: Path, meta: RunMeta) -> None:
 
 def read_meta(path: Path) -> RunMeta | None:
     try:
-        return RunMeta(**json.loads((path / META).read_text(encoding="utf-8")))
+        data = json.loads((path / META).read_text(encoding="utf-8"))
+        known = {f.name for f in fields(RunMeta)}
+        meta = RunMeta(**{k: v for k, v in data.items() if k in known})
     except (OSError, ValueError, TypeError):
         return None
+    if meta.status == "running" and meta.pid and not pid_alive(meta.pid):
+        meta.status = "stopped"
+    return meta
 
 
 def finish_run(path: Path, total: int, status: str) -> None:
@@ -75,6 +115,56 @@ def finish_run(path: Path, total: int, status: str) -> None:
     meta.total = total
     meta.status = status
     meta.finished_at = datetime.now(timezone.utc).isoformat()
+    write_meta(path, meta)
+
+
+def checkpoint(path: Path, rows: list[dict], completed: list[str]) -> None:
+    write_csv(str(path / RESULTS), rows)
+    meta = read_meta(path)
+    if meta is None:
+        return
+    meta.completed_queries = list(completed)
+    meta.total = len(rows)
+    write_meta(path, meta)
+
+
+def resumable(meta: RunMeta) -> bool:
+    done = set(meta.completed_queries)
+    return (
+        meta.source == "search"
+        and meta.status != "running"
+        and meta.total < meta.max_tweets
+        and any(q not in done for q in meta.queries)
+    )
+
+
+@dataclass
+class ResumePlan:
+    meta: RunMeta
+    rows: list[dict]
+    remaining: list[str]
+
+    @property
+    def seen_ids(self) -> set[str]:
+        return {r["id"] for r in self.rows}
+
+
+def plan_resume(path: Path) -> ResumePlan | None:
+    meta = read_meta(path)
+    if meta is None:
+        return None
+    done = set(meta.completed_queries)
+    remaining = [q for q in meta.queries if q not in done]
+    return ResumePlan(meta=meta, rows=read_results(path), remaining=remaining)
+
+
+def reopen_run(path: Path) -> None:
+    meta = read_meta(path)
+    if meta is None:
+        return
+    meta.status = "running"
+    meta.finished_at = None
+    meta.pid = os.getpid()
     write_meta(path, meta)
 
 

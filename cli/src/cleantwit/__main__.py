@@ -10,9 +10,18 @@ import webbrowser
 from dataclasses import asdict
 from pathlib import Path
 
-from . import __version__, chrome, presets, runs
+from . import __version__, archive, chrome, deleter, kinds, presets, reviews, runs
+from .context import load_safe_phrases
 from .paths import chrome_profile_dir, home_dir, runs_dir
-from .scraper import ChromeNotReachable, load_keywords, parse_keywords, run_search, write_csv
+from .scraper import (
+    ChromeNotReachable,
+    SearchOptions,
+    check_selectors,
+    load_keywords,
+    parse_keywords,
+    run_search,
+    write_csv,
+)
 
 DEFAULT_UI_PORT = 4177
 
@@ -33,15 +42,27 @@ def human_printer(event: dict) -> None:
         print(f"\nInterrupted. Saving {event['total']} tweets collected so far.")
 
 
-def resolve_queries(args) -> list[str]:
+def resolve_queries(args, default_file: bool = True) -> list[str]:
     queries = list(args.query or [])
     if args.stdin:
         queries += parse_keywords(sys.stdin.read())
     if args.keywords:
         queries += load_keywords(args.keywords)
-    elif not queries and Path("keywords.txt").exists():
+    elif default_file and not queries and Path("keywords.txt").exists():
         queries += load_keywords("keywords.txt")
     return list(dict.fromkeys(queries))
+
+
+def fail(on_event, message: str, as_json: bool, code: int) -> int:
+    if as_json:
+        on_event({"type": "error", "message": message})
+    else:
+        print(message, file=sys.stderr)
+    return code
+
+
+def run_dict(meta: runs.RunMeta) -> dict:
+    return {**asdict(meta), "resumable": runs.resumable(meta)}
 
 
 def _raise_interrupt(*_):
@@ -50,27 +71,75 @@ def _raise_interrupt(*_):
 
 def cmd_search(args) -> int:
     on_event = emit if args.json else human_printer
-    queries = resolve_queries(args)
-    if not queries:
-        msg = "No queries. Pass --query, --keywords FILE, or create keywords.txt."
-        on_event({"type": "error", "message": msg}) if args.json else print(msg)
-        return 2
+    try:
+        kinds.validate(args.exclude, args.only, args.include)
+    except kinds.KindFilterError as e:
+        return fail(on_event, str(e), args.json, 2)
+
+    plan = None
+    if args.resume:
+        if not runs.RUN_ID.match(args.resume):
+            return fail(on_event, f"Invalid run id: {args.resume!r}", args.json, 2)
+        run_path = runs_dir() / args.resume
+        plan = runs.plan_resume(run_path)
+        if plan is None:
+            return fail(on_event, f"No run {args.resume}", args.json, 1)
+        if not runs.resumable(plan.meta):
+            return fail(on_event, f"Nothing to resume in run {args.resume}.", args.json, 1)
+        queries, max_tweets, live = plan.meta.queries, plan.meta.max_tweets, plan.meta.live
+    else:
+        queries = resolve_queries(args)
+        max_tweets, live = args.max_tweets, args.live
+        if not queries:
+            msg = "No queries. Pass --query, --keywords FILE, or create keywords.txt."
+            return fail(on_event, msg, args.json, 2)
+        queries = kinds.apply_kind_filters(queries, args.exclude, args.only, args.include)
 
     if not chrome.is_reachable():
         msg = "Chrome is not reachable on port 9222. Run `cleantwit chrome` first."
-        on_event({"type": "error", "message": msg}) if args.json else print(msg)
-        return 1
+        return fail(on_event, msg, args.json, 1)
 
-    run_path = runs.create_run(queries, args.max_tweets, args.live)
-    on_event({"type": "run_start", "run_id": run_path.name, "path": str(run_path)})
+    if plan:
+        runs.reopen_run(run_path)
+        rows = list(plan.rows)
+        completed = list(plan.meta.completed_queries)
+        on_event(
+            {
+                "type": "run_start",
+                "run_id": run_path.name,
+                "path": str(run_path),
+                "resumed": True,
+                "skipped": len(completed),
+                "total": len(rows),
+                "count": len(queries),
+            }
+        )
+    else:
+        run_path = runs.create_run(queries, max_tweets, live)
+        rows, completed = [], []
+        on_event({"type": "run_start", "run_id": run_path.name, "path": str(run_path)})
+
+    options = SearchOptions(
+        max_tweets=max_tweets,
+        live=live,
+        safe_phrases=tuple(load_safe_phrases(args.safe_phrase or [])),
+        keep_safe=args.keep_safe,
+        default_kind=kinds.default_kind_for_queries(queries),
+    )
 
     # The web UI stops runs with SIGTERM; treat it like Ctrl+C so partial results are saved.
     signal.signal(signal.SIGTERM, _raise_interrupt)
 
-    rows: list[dict] = []
     status = "done"
     try:
-        rows, interrupted = run_search(queries, args.max_tweets, args.live, on_event)
+        rows, interrupted = run_search(
+            queries,
+            options,
+            on_event,
+            rows=rows,
+            completed=completed,
+            on_checkpoint=lambda r, c: runs.checkpoint(run_path, r, c),
+        )
         if interrupted:
             status = "stopped"
     except ChromeNotReachable as e:
@@ -85,10 +154,9 @@ def cmd_search(args) -> int:
     except KeyboardInterrupt:
         status = "stopped"
 
-    if rows:
-        write_csv(str(run_path / runs.RESULTS), rows)
-        if args.out:
-            write_csv(args.out, rows)
+    runs.checkpoint(run_path, rows, completed)
+    if rows and args.out:
+        write_csv(args.out, rows)
     runs.finish_run(run_path, len(rows), status)
     on_event({"type": "done", "run_id": run_path.name, "total": len(rows), "status": status})
     if not args.json:
@@ -96,9 +164,158 @@ def cmd_search(args) -> int:
             print(f"\nSaved {len(rows)} tweets to {run_path / runs.RESULTS}")
             if args.out:
                 print(f"Also wrote {args.out}")
+            if status != "done":
+                print(f"Continue later with: cleantwit search --resume {run_path.name}")
         else:
             print("\nNo tweets collected.")
     return 1 if status == "error" else 0
+
+
+def cmd_import(args) -> int:
+    on_event = emit if args.json else human_printer
+    queries = resolve_queries(args, default_file=False)
+    try:
+        kinds.validate(args.exclude, args.only, args.include)
+        if (args.exclude or args.only or args.include) and not queries:
+            raise kinds.KindFilterError("Kind filters need at least one --query.")
+        queries = kinds.apply_kind_filters(queries, args.exclude, args.only, args.include)
+        loaded = archive.load_archive(Path(args.path))
+    except (kinds.KindFilterError, archive.ArchiveError) as e:
+        return fail(on_event, str(e), args.json, 2 if isinstance(e, kinds.KindFilterError) else 1)
+
+    items = loaded.likes if args.likes else loaded.tweets
+    if not items:
+        what = "likes" if args.likes else "tweets"
+        return fail(on_event, f"The archive has no {what}.", args.json, 1)
+    handle = (args.handle or loaded.handle).lstrip("@")
+    rows = archive.build_import_rows(
+        items,
+        queries,
+        handle=handle,
+        since=args.since,
+        until=args.until,
+        safe_phrases=tuple(load_safe_phrases(args.safe_phrase or [])),
+        keep_safe=args.keep_safe,
+    )
+    run_path = runs.create_run(queries, len(rows), False, source="archive")
+    on_event({"type": "run_start", "run_id": run_path.name, "path": str(run_path)})
+    noun = "likes" if args.likes else "tweets"
+    on_event({"type": "log", "message": f"Read {len(items)} {noun}; {len(rows)} match."})
+    runs.checkpoint(run_path, rows, queries)
+    runs.finish_run(run_path, len(rows), "done")
+    on_event({"type": "done", "run_id": run_path.name, "total": len(rows), "status": "done"})
+    if not args.json:
+        print(f"\nSaved {len(rows)} of {len(items)} {noun} to {run_path / runs.RESULTS}")
+        if not handle:
+            print("The archive has no account.js, so links use x.com/i/web/status/ID.")
+    return 0
+
+
+def cmd_review(args) -> int:
+    for mark in args.mark or []:
+        tweet_id, _, decision = mark.partition(":")
+        try:
+            if not tweet_id.isdigit():
+                raise ValueError(f"Bad tweet id {tweet_id!r}; use ID:keep or ID:remove.")
+            reviews.mark(tweet_id, decision)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+    for tweet_id in args.clear or []:
+        reviews.mark(tweet_id, None)
+
+    decisions = reviews.load_reviews()
+    if args.run_id:
+        ids = {r["id"] for r in runs.read_results(runs_dir() / args.run_id)}
+        decisions = {i: d for i, d in decisions.items() if i in ids}
+    if args.json:
+        emit({"reviews": decisions})
+        return 0
+    if not decisions:
+        print("No decisions yet.")
+    for tweet_id, entry in decisions.items():
+        print(f"{tweet_id}  {entry.get('decision')}")
+    return 0
+
+
+def cmd_delete(args) -> int:
+    on_event = emit if args.json else human_printer_delete
+    if not runs.RUN_ID.match(args.run_id):
+        return fail(on_event, f"Invalid run id: {args.run_id!r}", args.json, 2)
+    path = runs_dir() / args.run_id
+    meta = runs.read_meta(path)
+    if meta is None:
+        return fail(on_event, f"No run {args.run_id}", args.json, 1)
+
+    log = deleter.DeleteLog()
+    removed = reviews.marked("remove")
+    limit = args.limit or deleter.DEFAULT_LIMIT
+    rows = runs.read_results(path)
+    done_ids = log.deleted_ids()
+    pending = deleter.plan_delete(rows, removed, done_ids)
+    plan = pending[:limit]
+    on_event(
+        {
+            "type": "delete_plan",
+            "run_id": args.run_id,
+            "count": len(plan),
+            "pending": len(pending),
+            "limit": limit,
+            "targets": [{"id": t.id, "url": t.url, "text": t.text} for t in plan],
+        }
+    )
+    if not args.execute:
+        if not args.json:
+            print("Dry run: nothing was deleted. Add --execute to delete these tweets.")
+        return 0
+    if not plan:
+        if not args.json:
+            print("Nothing to delete. Mark tweets as remove in the review first.")
+        on_event({"type": "delete_done", "counts": {}, "aborted": False})
+        return 0
+    if not chrome.is_reachable():
+        msg = "Chrome is not reachable on port 9222. Run `cleantwit chrome` first."
+        return fail(on_event, msg, args.json, 1)
+
+    if not args.yes:
+        if args.json:
+            return fail(on_event, "--yes is required with --json.", True, 2)
+        phrase = deleter.confirmation_phrase(len(plan))
+        print(
+            f"\nThis permanently deletes {len(plan)} tweets from your account. It cannot be undone."
+        )
+        print(f"The tweet text is saved in {log.path}.")
+        if not deleter.is_confirmed(input(f"Type '{phrase}' to continue: "), len(plan)):
+            print("Cancelled. Nothing was deleted.")
+            return 1
+
+    signal.signal(signal.SIGTERM, _raise_interrupt)
+    summary = {"counts": {}, "aborted": False}
+    try:
+        summary = deleter.execute(plan, log, on_event, run_id=args.run_id)
+    except ChromeNotReachable as e:
+        return fail(on_event, f"Chrome is not reachable: {e}", args.json, 1)
+    except KeyboardInterrupt:
+        on_event({"type": "interrupted", "total": 0})
+    on_event({"type": "delete_done", **summary})
+    return 1 if summary["aborted"] else 0
+
+
+def human_printer_delete(event: dict) -> None:
+    kind = event["type"]
+    if kind == "delete_plan":
+        print(f"{event['count']} tweets marked remove (of {event['pending']} pending):\n")
+        for t in event["targets"]:
+            print(f"  {t['id']}  {t['text'][:90]}")
+        print()
+    elif kind == "delete_progress":
+        print(f"  [{event['index'] + 1}/{event['count']}] {event['id']}  {event['result']}")
+    elif kind == "delete_aborted":
+        print(f"\nStopped: {event['reason']}")
+    elif kind == "delete_done":
+        print(f"\nDone. {event['counts']}")
+    elif kind == "interrupted":
+        print("\nInterrupted. Every attempt so far is in the delete log.")
 
 
 def cmd_chrome(args) -> int:
@@ -148,8 +365,20 @@ def doctor_report(port: int) -> dict:
     }
 
 
+def selector_report(report: dict) -> dict | None:
+    if not (report["reachable"] and report["logged_in"]):
+        return None
+    try:
+        return check_selectors()
+    except ChromeNotReachable as e:
+        return {"ok": False, "articles": 0, "broken": ["chrome"], "detail": str(e)}
+
+
 def cmd_doctor(args) -> int:
     report = doctor_report(args.port)
+    selectors = selector_report(report) if args.selectors else None
+    if args.selectors:
+        report["selectors"] = selectors
     if args.json:
         emit(report)
     else:
@@ -163,7 +392,19 @@ def cmd_doctor(args) -> int:
             print("\nChrome is running with no open tabs. Run `cleantwit chrome` to open one.")
         elif not report["logged_in"]:
             print("\nLog into x.com in the cleantwit Chrome window.")
-    return 0 if report["reachable"] and report["logged_in"] else 1
+        if args.selectors:
+            if selectors is None:
+                print("Scraper selectors  unknown  (Chrome must be running and logged in)")
+            elif selectors["ok"]:
+                print(f"Scraper selectors  ok  ({selectors['articles']} tweets read)")
+            else:
+                broken = ", ".join(selectors["broken"])
+                print(f"Scraper selectors  BROKEN: {broken}")
+                print("X changed its markup. Update EXTRACT_JS in cli/src/cleantwit/scraper.py.")
+    healthy = report["reachable"] and report["logged_in"]
+    if args.selectors and not (selectors and selectors["ok"]):
+        return 1
+    return 0 if healthy else 1
 
 
 def cmd_runs(args) -> int:
@@ -192,7 +433,7 @@ def cmd_runs(args) -> int:
             print(f"No run {args.run_id}", file=sys.stderr)
             return 1
         if args.json:
-            emit({"meta": asdict(meta), "rows": runs.read_results(path)})
+            emit({"meta": run_dict(meta), "rows": runs.read_results(path)})
         else:
             print(json.dumps(asdict(meta), indent=2))
             print(path / runs.RESULTS)
@@ -200,12 +441,13 @@ def cmd_runs(args) -> int:
 
     metas = runs.list_runs()
     if args.json:
-        emit({"runs": [asdict(m) for m in metas]})
+        emit({"runs": [run_dict(m) for m in metas]})
     elif not metas:
         print("No runs yet.")
     else:
         for m in metas:
-            print(f"{m.id}  {m.status:8}  {m.total:5} tweets  {len(m.queries)} queries")
+            hint = "  (resumable)" if runs.resumable(m) else ""
+            print(f"{m.id}  {m.status:8}  {m.total:5} tweets  {len(m.queries)} queries{hint}")
     return 0
 
 
@@ -245,7 +487,10 @@ def find_web_dir(explicit: str | None) -> Path | None:
 def cmd_ui(args) -> int:
     web = find_web_dir(args.web_dir)
     if web is None:
-        print("Could not find the web/ folder. Pass --web-dir or set CLEANTWIT_WEB.")
+        print("The web UI isn't bundled with the pip package yet. To use it:")
+        print("  clone the cleantwit repository (see the README for the URL)")
+        print("  then run ./install.sh   (Windows: .\\install.ps1)")
+        print("or pass --web-dir / set CLEANTWIT_WEB to an existing web/ folder.")
         return 1
     node = shutil.which("node")
     if not node:
@@ -283,10 +528,20 @@ def cmd_ui(args) -> int:
         return 0
 
 
+def add_filter_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--exclude", action="append", choices=kinds.KINDS, default=[])
+    parser.add_argument("--only", action="append", choices=kinds.KINDS, default=[])
+    parser.add_argument("--include", action="append", choices=["retweets"], default=[])
+    parser.add_argument("--safe-phrase", action="append", help="Extra benign phrase (repeatable)")
+    parser.add_argument(
+        "--keep-safe", action="store_true", help="Keep tweets whose match is in a safe phrase"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cleantwit",
-        description="Find the tweets you'd regret. Read-only: never posts, likes, or deletes.",
+        description="Find the tweets you'd regret. Read-only unless you run `delete --execute`.",
     )
     parser.add_argument("--version", action="version", version=f"cleantwit {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -299,7 +554,37 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--max-tweets", type=int, default=3000)
     s.add_argument("--live", action="store_true", help="Use the Latest tab instead of Top")
     s.add_argument("--json", action="store_true", help="Emit NDJSON progress events")
+    s.add_argument("--resume", metavar="RUN_ID", help="Continue an interrupted run")
+    add_filter_args(s)
     s.set_defaults(func=cmd_search)
+
+    i = sub.add_parser("import", help="Import an X data archive (zip, folder or tweets.js)")
+    i.add_argument("path", help="Archive .zip, extracted folder, or tweets.js / like.js")
+    i.add_argument("--query", "-q", action="append", help="Filter query (repeatable)")
+    i.add_argument("--keywords", "-k", help="File with one query per line")
+    i.add_argument("--stdin", action="store_true", help="Read queries from stdin")
+    i.add_argument("--handle", help="Your handle, if the archive has no account.js")
+    i.add_argument("--since", help="YYYY-MM-DD")
+    i.add_argument("--until", help="YYYY-MM-DD")
+    i.add_argument("--likes", action="store_true", help="Import like.js instead of tweets")
+    i.add_argument("--json", action="store_true")
+    add_filter_args(i)
+    i.set_defaults(func=cmd_import)
+
+    rv = sub.add_parser("review", help="Show or set keep/remove decisions")
+    rv.add_argument("run_id", nargs="?")
+    rv.add_argument("--mark", action="append", metavar="ID:DECISION", help="keep or remove")
+    rv.add_argument("--clear", action="append", metavar="ID", help="Forget a decision")
+    rv.add_argument("--json", action="store_true")
+    rv.set_defaults(func=cmd_review)
+
+    dl = sub.add_parser("delete", help="Delete the tweets marked remove in a run (dry run first)")
+    dl.add_argument("run_id")
+    dl.add_argument("--execute", action="store_true", help="Actually delete; default is a dry run")
+    dl.add_argument("--yes", action="store_true", help="Skip the typed confirmation")
+    dl.add_argument("--limit", type=int, help=f"Max deletions (default {deleter.DEFAULT_LIMIT})")
+    dl.add_argument("--json", action="store_true")
+    dl.set_defaults(func=cmd_delete)
 
     c = sub.add_parser("chrome", help="Launch Chrome with remote debugging and its own profile")
     c.add_argument("--port", type=int, default=chrome.DEBUG_PORT)
@@ -308,6 +593,9 @@ def build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("doctor", help="Check Chrome and x.com login")
     d.add_argument("--port", type=int, default=chrome.DEBUG_PORT)
     d.add_argument("--json", action="store_true")
+    d.add_argument(
+        "--selectors", action="store_true", help="Also check the scraper against a live search"
+    )
     d.set_defaults(func=cmd_doctor)
 
     r = sub.add_parser("runs", help="List past runs, or show one")

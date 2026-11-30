@@ -21,7 +21,22 @@ _LINUX_NAMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-b
 _WINDOWS_PATHS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
 ]
+
+
+def windows_candidates(local_app_data: str) -> list[str]:
+    return [*_WINDOWS_PATHS, rf"{local_app_data}\Google\Chrome\Application\chrome.exe"]
+
+
+def launch_kwargs(system: str | None = None) -> dict:
+    if (system or platform.system()) == "Windows":
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+        )
+        return {"creationflags": flags}
+    return {"start_new_session": True}
 
 
 def find_chrome() -> str | None:
@@ -33,8 +48,7 @@ def find_chrome() -> str | None:
     if system == "Darwin":
         candidates = _MAC_PATHS
     elif system == "Windows":
-        local = os.environ.get("LOCALAPPDATA", "")
-        candidates = [*_WINDOWS_PATHS, rf"{local}\Google\Chrome\Application\chrome.exe"]
+        candidates = windows_candidates(os.environ.get("LOCALAPPDATA", ""))
     else:
         candidates = [p for name in _LINUX_NAMES if (p := shutil.which(name))]
     return next((c for c in candidates if Path(c).exists()), None)
@@ -71,7 +85,7 @@ def launch(port: int = DEBUG_PORT, url: str = "https://x.com/home") -> subproces
         ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        **launch_kwargs(),
     )
 
 

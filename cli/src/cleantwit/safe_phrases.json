@@ -1,0 +1,45 @@
+{
+  "note": "Phrases that make a matched word benign. A tweet whose matches all sit inside one of these is skipped unless --keep-safe is set. Extend with --safe-phrase.",
+  "groups": [
+    {
+      "language": "en",
+      "phrases": [
+        "not racist",
+        "not a racist",
+        "isn't racist",
+        "isn't a racist",
+        "aren't racist",
+        "anti-racist",
+        "anti racist",
+        "antiracist",
+        "against racist",
+        "stop being racist",
+        "call out racist",
+        "calling out racist",
+        "report racist",
+        "reporting racist",
+        "racist abuse",
+        "racist attack",
+        "racist attacks",
+        "racist law",
+        "racist laws",
+        "racist policy",
+        "racist policies"
+      ]
+    },
+    {
+      "language": "id",
+      "phrases": [
+        "bukan rasis",
+        "anti rasis",
+        "anti-rasis",
+        "melawan rasis",
+        "lawan rasis",
+        "tolak rasis",
+        "ujaran rasis",
+        "tindakan rasis",
+        "kasus rasis"
+      ]
+    }
+  ]
+}
