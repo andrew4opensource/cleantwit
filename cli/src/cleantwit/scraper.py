@@ -16,7 +16,9 @@ TWITTER_EPOCH_MS = 1288834974657
 
 # X ships its DOM without stable test ids, and a quoted tweet is an <article> nested inside the
 # quoting one. So: only top-level articles, the tweet's own permalink (first plain /status/ID
-# link outside any nested article), and its first div[lang] outside nested articles.
+# link outside any nested article), and its first div[lang] outside nested articles. Text X
+# can't tag with a language has no lang attribute, so fall back to the longest div[dir=auto]
+# that isn't part of a link or button (the author name is a dir=auto inside a profile link).
 # The older data-testid / <time> selectors stay as fallbacks in case X brings them back.
 EXTRACT_JS = r"""
 () => {
@@ -26,9 +28,13 @@ EXTRACT_JS = r"""
     .map((a) => {
       const links = [...a.querySelectorAll('a[href*="/status/"]')].filter((l) => outside(a, l));
       const own = links.find((l) => /^\/[^/]+\/status\/\d+$/.test(l.getAttribute('href') || ''));
+      const bare = [...a.querySelectorAll('div[dir="auto"]')]
+        .filter((e) => outside(a, e) && !e.closest('a, button'))
+        .sort((x, y) => y.innerText.length - x.innerText.length);
       const textEl =
         [...a.querySelectorAll('div[data-testid="tweetText"]')].find((e) => outside(a, e)) ||
-        [...a.querySelectorAll('div[lang]')].find((e) => outside(a, e));
+        [...a.querySelectorAll('div[lang]')].find((e) => outside(a, e)) ||
+        bare[0];
       const timeEl = [...a.querySelectorAll('time[datetime]')].find((e) => outside(a, e));
       return {
         href: own ? own.getAttribute('href') : null,
