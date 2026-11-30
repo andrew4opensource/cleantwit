@@ -1,31 +1,104 @@
 {
   "language": "id",
   "label": "Bahasa Indonesia",
+  "note": "Daftar ini hanya untuk deteksi. Kata-kata ini ada agar cleantwit bisa menemukannya di twit kamu sendiri; mencantumkan sebuah kata bukan dukungan atau penilaian terhadap kelompok yang dirujuk.",
   "categories": [
     {
       "id": "kasar",
       "label": "Kata kasar",
-      "words": ["anjing", "anjg", "ajg", "anjir", "jir", "jing", "asu", "asw", "bangsat", "bgst", "babi", "bajingan", "kampret", "tai", "tahi", "cok", "jancok", "jancuk", "bacot", "kontol", "kntl", "memek", "ngentot", "ngentd"]
+      "words": [
+        "anjing",
+        "anjg",
+        "ajg",
+        "anjir",
+        "jir",
+        "jing",
+        "asu",
+        "asw",
+        "bangsat",
+        "bgst",
+        "babi",
+        "bajingan",
+        "kampret",
+        "tai",
+        "tahi",
+        "cok",
+        "jancok",
+        "jancuk",
+        "bacot",
+        "kontol",
+        "kntl",
+        "memek",
+        "ngentot",
+        "ngentd"
+      ]
     },
     {
       "id": "hinaan",
       "label": "Hinaan",
-      "words": ["goblok", "goblog", "tolol", "bego", "bodoh", "idiot", "dongo", "otak udang", "sinting", "gila", "cacat", "autis"]
+      "words": [
+        "goblok",
+        "goblog",
+        "tolol",
+        "bego",
+        "bodoh",
+        "idiot",
+        "dongo",
+        "otak udang",
+        "sinting",
+        "gila",
+        "cacat",
+        "autis"
+      ]
     },
     {
       "id": "sara",
-      "label": "SARA & hate",
-      "words": ["rasis", "kafir", "cina", "aseng", "nig", "gay", "gei", "homo", "bencong", "banci", "boti", "lgbt"]
+      "label": "Hinaan SARA",
+      "words": [
+        "aseng",
+        "nig",
+        "bencong",
+        "banci",
+        "boti"
+      ]
+    },
+    {
+      "id": "sensitif",
+      "label": "Topik sensitif (bisa menandai twit netral)",
+      "words": [
+        "rasis",
+        "kafir",
+        "cina",
+        "gay",
+        "gei",
+        "homo",
+        "lgbt"
+      ]
     },
     {
       "id": "dewasa",
       "label": "Konten dewasa",
-      "words": ["sange", "bokep", "coli", "colmek", "lendir", "toket", "open bo"]
+      "words": [
+        "sange",
+        "bokep",
+        "coli",
+        "colmek",
+        "lendir",
+        "toket",
+        "open bo"
+      ]
     },
     {
       "id": "curhat",
       "label": "Curhat & oversharing",
-      "words": ["benci kerja", "bos gw", "mantan", "pengen mati", "bolos", "mabok"]
+      "words": [
+        "benci kerja",
+        "bos gw",
+        "mantan",
+        "pengen mati",
+        "bolos",
+        "mabok"
+      ]
     }
   ]
 }

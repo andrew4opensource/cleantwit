@@ -1,36 +1,108 @@
 {
   "language": "en",
   "label": "English",
+  "note": "Detection list only. These words exist so cleantwit can find them in your own tweets; listing a word is not an endorsement or a judgement of the people it refers to.",
   "categories": [
     {
       "id": "profanity",
       "label": "Profanity",
-      "words": ["fuck", "fucking", "fk", "fkn", "shit", "shi", "bitch", "ass", "asshole", "damn", "dick", "piss", "crap", "wtf", "stfu", "tf"]
+      "words": [
+        "fuck",
+        "fucking",
+        "fk",
+        "fkn",
+        "shit",
+        "shi",
+        "bitch",
+        "ass",
+        "asshole",
+        "damn",
+        "dick",
+        "piss",
+        "crap",
+        "wtf",
+        "stfu",
+        "tf"
+      ]
     },
     {
       "id": "insults",
       "label": "Insults",
-      "words": ["idiot", "stupid", "dumb", "moron", "loser", "retard", "retarded", "ugly", "pathetic", "trash", "clown"]
+      "words": [
+        "idiot",
+        "stupid",
+        "dumb",
+        "moron",
+        "loser",
+        "retard",
+        "retarded",
+        "ugly",
+        "pathetic",
+        "trash",
+        "clown"
+      ]
     },
     {
       "id": "slurs",
       "label": "Slurs & hate",
-      "words": ["fag", "faggot", "nigga", "nigger", "tranny", "spic", "chink", "kike", "dyke", "gay", "racist"]
+      "words": [
+        "fag",
+        "faggot",
+        "nigga",
+        "nigger",
+        "tranny",
+        "spic",
+        "chink",
+        "kike",
+        "dyke"
+      ]
+    },
+    {
+      "id": "sensitive",
+      "label": "Sensitive topics (may flag neutral tweets)",
+      "words": [
+        "gay",
+        "racist"
+      ]
     },
     {
       "id": "nsfw",
       "label": "NSFW",
-      "words": ["sex", "horny", "nudes", "porn", "boobs", "thicc", "nsfw"]
+      "words": [
+        "sex",
+        "horny",
+        "nudes",
+        "porn",
+        "boobs",
+        "thicc",
+        "nsfw"
+      ]
     },
     {
       "id": "substances",
       "label": "Drinking & drugs",
-      "words": ["drunk", "wasted", "hungover", "weed", "high", "stoned", "blazed", "shots"]
+      "words": [
+        "drunk",
+        "wasted",
+        "hungover",
+        "weed",
+        "high",
+        "stoned",
+        "blazed",
+        "shots"
+      ]
     },
     {
       "id": "regret",
       "label": "Work & oversharing",
-      "words": ["hate my job", "my boss", "skip work", "calling in sick", "my ex", "kill me"]
+      "words": [
+        "hate my job",
+        "my boss",
+        "skip work",
+        "calling in sick",
+        "my ex",
+        "kill me"
+      ]
     }
   ]
 }
