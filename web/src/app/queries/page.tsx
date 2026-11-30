@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { ArrowRight, Loader2 } from "lucide-react"
+import { ArrowRight, ChevronRight, Loader2, Plus, X } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/page-header"
 import { Reveal } from "@/components/reveal"
@@ -13,16 +13,131 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/lib/api"
-import { allQueries, DEFAULT_SAVED } from "@/lib/saved-queries"
+import { allQueries, applyWordEdit, DEFAULT_SAVED, effectiveWords } from "@/lib/saved-queries"
 import type { Preset, SavedQueries } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
+function WordBadge({
+  word,
+  custom,
+  onEdit,
+  onRemove,
+}: {
+  word: string
+  custom: boolean
+  onEdit: (next: string) => void
+  onRemove: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(word)
+  const commit = () => {
+    setEditing(false)
+    const next = draft.trim()
+    if (!next) onRemove()
+    else if (next !== word) onEdit(next)
+  }
+  if (editing) {
+    return (
+      <li>
+        <input
+          autoFocus
+          aria-label={`Edit ${word}`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit()
+            if (e.key === "Escape") {
+              setDraft(word)
+              setEditing(false)
+            }
+          }}
+          style={{ width: `${Math.max(draft.length, 4) + 2}ch` }}
+          className="rounded-full bg-background px-2.5 py-1 text-[13px] ring-2 ring-primary/60 outline-none"
+        />
+      </li>
+    )
+  }
+  return (
+    <li
+      className={cn(
+        "flex items-center rounded-full bg-background text-[13px] text-foreground/90",
+        custom && "ring-1 ring-primary/40",
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => {
+          setDraft(word)
+          setEditing(true)
+        }}
+        title="Click to edit"
+        className="rounded-l-full py-1 pr-1 pl-2.5 outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        {word}
+      </button>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${word}`}
+        className="grid size-6 place-items-center rounded-r-full text-muted-foreground outline-none hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <X className="size-3" />
+      </button>
+    </li>
+  )
+}
+
+function AddWordBadge({ onAdd }: { onAdd: (word: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState("")
+  const finish = (keepOpen: boolean) => {
+    const w = draft.trim()
+    if (w) onAdd(w)
+    setDraft("")
+    setOpen(keepOpen)
+  }
+  if (open) {
+    return (
+      <li>
+        <input
+          autoFocus
+          aria-label="New word"
+          value={draft}
+          placeholder="New word"
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => finish(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") finish(true)
+            if (e.key === "Escape") {
+              setDraft("")
+              setOpen(false)
+            }
+          }}
+          className="w-28 rounded-full bg-background px-2.5 py-1 text-[13px] ring-2 ring-primary/60 outline-none"
+        />
+      </li>
+    )
+  }
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex items-center gap-1 rounded-full border border-dashed border-primary/50 px-2.5 py-1 text-[13px] text-primary outline-none hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        <Plus className="size-3" /> Add
+      </button>
+    </li>
+  )
+}
+
 function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section data-reveal className="rounded-xl border bg-card/60 p-5">
+    <section data-reveal className="rounded-2xl bg-card ring-1 ring-foreground/6 p-5">
       <div className="mb-4">
-        <h2 className="font-medium">{title}</h2>
-        {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+        {hint && <p className="mt-0.5 text-sm text-muted-foreground">{hint}</p>}
       </div>
       {children}
     </section>
@@ -32,6 +147,7 @@ function Section({ title, hint, children }: { title: string; hint?: string; chil
 export default function QueriesPage() {
   const [presets, setPresets] = useState<Preset[] | null>(null)
   const [saved, setSaved] = useState<SavedQueries | null>(null)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const loaded = useRef(false)
 
   useEffect(() => {
@@ -86,8 +202,9 @@ export default function QueriesPage() {
         <div className="space-y-4">
           <Section title="Your handle" hint="Word lists search tweets from this account.">
             <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">@</span>
+              <span className="text-muted-foreground" aria-hidden>@</span>
               <Input
+                aria-label="Your handle"
                 value={saved.handle}
                 onChange={(e) => update({ handle: e.target.value.replace(/^@/, "").trim() })}
                 placeholder="yourhandle"
@@ -100,32 +217,84 @@ export default function QueriesPage() {
             <div className="space-y-5">
               {presets.map((preset) => (
                 <div key={preset.language}>
-                  <p className="mb-2 font-mono text-xs tracking-widest text-muted-foreground uppercase">
-                    {preset.label}
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <p className="mb-2 px-1 text-[13px] font-medium text-muted-foreground">{preset.label}</p>
+                  <ul className="divide-y divide-border overflow-hidden rounded-xl bg-muted/50">
                     {preset.categories.map((c) => {
                       const id = `${preset.language}:${c.id}`
                       const on = saved.categories.includes(id)
+                      const open = expanded.has(id)
+                      const edits = saved.wordEdits[id]
+                      const words = effectiveWords(c, edits)
+                      const edited = !!edits && (edits.added.length > 0 || edits.removed.length > 0)
+                      const edit = (change: { remove?: string; add?: string }) =>
+                        update({
+                          wordEdits: { ...saved.wordEdits, [id]: applyWordEdit(c, edits, change) },
+                        })
                       return (
-                        <label
-                          key={id}
-                          title={c.words.join(", ")}
-                          className={cn(
-                            "flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors",
-                            on ? "border-primary/50 bg-primary/5" : "hover:bg-muted/50",
+                        <li key={id}>
+                          <div className="flex min-h-12 items-center gap-3 px-4">
+                            <Checkbox
+                              id={id}
+                              checked={on}
+                              onCheckedChange={(v) => update({ categories: toggle(saved.categories, id, v) })}
+                            />
+                            <Label htmlFor={id} className="flex-1 cursor-pointer py-3 text-[15px] font-normal">
+                              {c.label}
+                            </Label>
+                            <button
+                              type="button"
+                              aria-expanded={open}
+                              aria-controls={`${id}-words`}
+                              onClick={() =>
+                                setExpanded((prev) => {
+                                  const next = new Set(prev)
+                                  if (!next.delete(id)) next.add(id)
+                                  return next
+                                })
+                              }
+                              className="-mr-2 flex min-h-8 items-center gap-1 rounded-full px-2 text-sm text-muted-foreground tabular-nums transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                            >
+                              {words.length} {words.length === 1 ? "word" : "words"}
+                              <ChevronRight
+                                className={cn("size-4 transition-transform duration-200", open && "rotate-90")}
+                              />
+                            </button>
+                          </div>
+                          {open && (
+                            <ul id={`${id}-words`} className="flex flex-wrap gap-1.5 px-4 pt-1 pb-4 pl-12">
+                              {words.map((w) => (
+                                <WordBadge
+                                  key={w}
+                                  word={w}
+                                  custom={!c.words.includes(w)}
+                                  onRemove={() => edit({ remove: w })}
+                                  onEdit={(next) => edit({ remove: w, add: next })}
+                                />
+                              ))}
+                              <AddWordBadge onAdd={(w) => edit({ add: w })} />
+                              {edited && (
+                                <li className="self-center pl-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      update({
+                                        wordEdits: Object.fromEntries(
+                                          Object.entries(saved.wordEdits).filter(([k]) => k !== id),
+                                        ),
+                                      })
+                                    }}
+                                    className="text-[13px] text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:underline"
+                                  >
+                                    Reset to default
+                                  </button>
+                                </li>
+                              )}
+                            </ul>
                           )}
-                        >
-                          <Checkbox
-                            checked={on}
-                            onCheckedChange={(v) => update({ categories: toggle(saved.categories, id, v) })}
-                          />
-                          <span className="flex-1 text-sm">{c.label}</span>
-                          <span className="font-mono text-xs text-muted-foreground">{c.words.length}</span>
-                        </label>
+                        </li>
                       )
                     })}
-                  </div>
+                  </ul>
                 </div>
               ))}
               <div className="space-y-2">
@@ -163,6 +332,30 @@ export default function QueriesPage() {
             />
           </Section>
 
+          <Section
+            title="Tweet types"
+            hint="Searches use X's own filters. Retweets are off by default, like on X."
+          >
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              {(
+                [
+                  ["includeReplies", "Replies"],
+                  ["includeQuotes", "Quote tweets"],
+                  ["includeRetweets", "Retweets"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={saved[key]}
+                    onCheckedChange={(v) => update({ [key]: v === true })}
+                    aria-label={label}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </Section>
+
           <Section title="Run options">
             <div className="flex flex-wrap items-center gap-6">
               <div className="space-y-2">
@@ -180,14 +373,18 @@ export default function QueriesPage() {
                 <Switch checked={saved.live} onCheckedChange={(v) => update({ live: v })} />
                 Use the Latest tab instead of Top
               </label>
+              <label className="flex items-center gap-3 text-sm">
+                <Switch checked={saved.keepSafe} onCheckedChange={(v) => update({ keepSafe: v })} />
+                Keep tweets that look harmless, flagged as likely safe
+              </label>
             </div>
           </Section>
         </div>
 
         <aside data-reveal className="lg:sticky lg:top-20 lg:self-start">
-          <div className="rounded-xl border bg-card/60 p-5">
+          <div className="rounded-2xl bg-card ring-1 ring-foreground/6 p-5">
             <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="font-medium">Preview</h2>
+              <h2 className="text-lg font-semibold tracking-tight">Preview</h2>
               <span className="font-mono text-xs text-muted-foreground">
                 {queries.length} {queries.length === 1 ? "query" : "queries"}
               </span>
@@ -199,7 +396,7 @@ export default function QueriesPage() {
             ) : (
               <ol className="max-h-[50vh] space-y-2 overflow-y-auto">
                 {queries.map((q, i) => (
-                  <li key={i} className="rounded-md bg-muted/60 px-3 py-2 font-mono text-xs break-words">
+                  <li key={i} className="rounded-lg bg-muted/60 px-3 py-2 font-mono text-xs break-words">
                     {q}
                   </li>
                 ))}

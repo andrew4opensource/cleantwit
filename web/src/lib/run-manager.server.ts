@@ -6,6 +6,7 @@ import type { RunEvent } from "./types"
 type Listener = (event: RunEvent) => void
 
 type ActiveRun = {
+  kind: "search" | "delete"
   child: ChildProcess
   events: RunEvent[]
   listeners: Set<Listener>
@@ -24,17 +25,17 @@ function push(run: ActiveRun, event: RunEvent) {
   for (const l of run.listeners) l(event)
 }
 
-export function startRun(queries: string[], maxTweets: number, live: boolean): ActiveRun {
-  const existing = store.__cleantwitRun
-  if (existing && !existing.finished) throw new Error("A run is already in progress.")
+export type SearchFlags = { exclude?: string[]; include?: string[]; keepSafe?: boolean }
 
-  const args = ["search", "--stdin", "--json", "--max-tweets", String(maxTweets)]
-  if (live) args.push("--live")
+function launch(kind: ActiveRun["kind"], args: string[], stdin?: string): ActiveRun {
+  const existing = store.__cleantwitRun
+  if (existing && !existing.finished) throw new Error("A job is already in progress.")
+
   const child = spawnCli(args)
-  const run: ActiveRun = { child, events: [], listeners: new Set(), finished: false }
+  const run: ActiveRun = { kind, child, events: [], listeners: new Set(), finished: false }
   store.__cleantwitRun = run
 
-  child.stdin?.end(queries.join("\n") + "\n")
+  child.stdin?.end(stdin ?? "")
 
   let buffer = ""
   child.stdout?.on("data", (chunk: Buffer) => {
@@ -59,16 +60,53 @@ export function startRun(queries: string[], maxTweets: number, live: boolean): A
   })
   child.on("close", () => {
     run.finished = true
-    if (!run.events.some((e) => e.type === "done")) {
-      push(run, { type: "done", run_id: "", total: 0, status: "error" })
+    const finalType = kind === "delete" ? "delete_done" : "done"
+    if (!run.events.some((e) => e.type === finalType)) {
+      push(
+        run,
+        kind === "delete"
+          ? { type: "delete_done", counts: {}, aborted: true }
+          : { type: "done", run_id: "", total: 0, status: "error" },
+      )
     }
   })
   return run
 }
 
+export function startRun(
+  queries: string[],
+  maxTweets: number,
+  live: boolean,
+  flags: SearchFlags = {},
+): ActiveRun {
+  const args = ["search", "--stdin", "--json", "--max-tweets", String(maxTweets)]
+  if (live) args.push("--live")
+  for (const kind of flags.exclude ?? []) args.push("--exclude", kind)
+  for (const kind of flags.include ?? []) args.push("--include", kind)
+  if (flags.keepSafe) args.push("--keep-safe")
+  return launch("search", args, queries.join("\n") + "\n")
+}
+
+export function startResume(runId: string): ActiveRun {
+  return launch("search", ["search", "--resume", runId, "--json"])
+}
+
+export function startDelete(runId: string, limit: number): ActiveRun {
+  return launch("delete", [
+    "delete",
+    runId,
+    "--execute",
+    "--yes",
+    "--json",
+    "--limit",
+    String(limit),
+  ])
+}
+
 export function activeRunId(): string | null {
   const run = store.__cleantwitRun
   if (!run || run.finished) return null
+  if (run.kind !== "search") return null
   const start = run.events.find((e) => e.type === "run_start")
   return start && start.type === "run_start" ? start.run_id : null
 }

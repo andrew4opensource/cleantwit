@@ -16,8 +16,8 @@ export default function Home() {
   return (
     <Reveal className="space-y-16">
       <section className="pt-8 sm:pt-16">
-        <p data-reveal className="mb-4 font-mono text-xs tracking-widest text-primary uppercase">
-          Local · read-only · open source
+        <p data-reveal className="mb-4 text-sm font-medium text-primary">
+          Local, read-only and open source
         </p>
         <SweepHeadline />
         <p data-reveal className="mt-5 max-w-xl text-lg text-muted-foreground">
@@ -40,13 +40,13 @@ export default function Home() {
             key={step.href}
             href={step.href}
             data-reveal
-            className="group relative overflow-hidden rounded-xl border bg-card/60 p-5 transition-colors hover:border-primary/40 hover:bg-card"
+            className="group relative overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/6 p-5 transition-colors hover:bg-muted/60"
           >
             <div className="flex items-center gap-3">
               <span className="grid size-9 place-items-center rounded-lg bg-muted text-primary">
                 <step.icon className="size-4" />
               </span>
-              <span className="font-mono text-xs text-muted-foreground">0{i + 1}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">{i + 1}</span>
             </div>
             <h2 className="mt-4 font-medium">{step.title}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{step.body}</p>

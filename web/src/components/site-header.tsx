@@ -12,35 +12,30 @@ export const STEPS = [
   { href: "/results", label: "Results" },
 ] as const
 
+const EXTRA = [{ href: "/import", label: "Import" }] as const
+
 export function SiteHeader() {
   const pathname = usePathname()
   return (
-    <header className="sticky top-0 z-20 border-b border-border/60 bg-background/70 backdrop-blur-md">
-      <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-6 px-4 sm:px-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+    <header className="glass sticky top-0 z-20 border-b border-border bg-background/72">
+      <div className="mx-auto flex h-12 w-full max-w-5xl items-center justify-between gap-6 px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           <Logo className="size-6" />
           cleantwit
         </Link>
-        <nav className="flex items-center gap-1 overflow-x-auto text-sm">
-          {STEPS.map((step, i) => {
+        <nav aria-label="Steps" className="flex items-center gap-0.5 overflow-x-auto rounded-full bg-muted/70 p-0.5 text-[13px]">
+          {[...STEPS, ...EXTRA].map((step) => {
             const active = pathname.startsWith(step.href)
             return (
               <Link
                 key={step.href}
+                aria-current={active ? "page" : undefined}
                 href={step.href}
                 className={cn(
-                  "flex items-center gap-2 rounded-md px-2.5 py-1.5 whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
-                  active && "bg-muted text-foreground",
+                  "flex min-h-7 items-center gap-1.5 rounded-full px-3 whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground",
+                  active && "bg-foreground/12 font-medium text-foreground shadow-sm",
                 )}
               >
-                <span
-                  className={cn(
-                    "grid size-4 place-items-center rounded-full border text-[10px] tabular-nums",
-                    active ? "border-primary text-primary" : "border-border",
-                  )}
-                >
-                  {i + 1}
-                </span>
                 {step.label}
               </Link>
             )

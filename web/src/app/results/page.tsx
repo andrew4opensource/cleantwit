@@ -1,22 +1,49 @@
 "use client"
 
 import Link from "next/link"
-import { memo, useEffect, useMemo, useRef, useState } from "react"
+import { useRouter } from "next/navigation"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useGSAP } from "@gsap/react"
 import gsap from "gsap"
-import { ArrowDownUp, Download, ExternalLink, Loader2, Search, Trash2 } from "lucide-react"
+import { ArrowDownUp, Check, Download, ExternalLink, Loader2, Play, Search, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
+import { DeleteSheet } from "@/components/delete-sheet"
 import { PageHeader } from "@/components/page-header"
 import { Reveal } from "@/components/reveal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { api } from "@/lib/api"
 import { toCsv } from "@/lib/csv"
 import { highlight, termsFromQuery } from "@/lib/highlight"
-import type { RunMeta, Tweet } from "@/lib/types"
+import type { Decision, DeleteResult, Reviews, RunMeta, Tweet } from "@/lib/types"
 import { cn } from "@/lib/utils"
+
+const ALL_QUERIES = "__all__"
+const ALL = "__all__"
+
+const DECISION_FILTERS = [
+  { value: ALL, label: "All tweets" },
+  { value: "undecided", label: "Undecided" },
+  { value: "keep", label: "Kept" },
+  { value: "remove", label: "Marked to remove" },
+]
+
+const KIND_LABEL: Record<string, string> = {
+  post: "Posts",
+  reply: "Replies",
+  quote: "Quotes",
+  retweet: "Retweets",
+  like: "Likes",
+}
 
 gsap.registerPlugin(useGSAP)
 
@@ -52,17 +79,24 @@ const TweetRow = memo(function TweetRow({
   search,
   selected,
   showQuery,
+  decision,
+  deleted,
   onToggle,
+  onMark,
 }: {
   tweet: Tweet
   terms: string[]
   search: string
   selected: boolean
   showQuery: boolean
+  decision: Decision | undefined
+  deleted: DeleteResult | undefined
   onToggle: (id: string, on: boolean) => void
+  onMark: (id: string, decision: Decision | null) => void
 }) {
+  const matched = tweet.matched_terms ? tweet.matched_terms.split(", ") : []
   return (
-    <tr className={cn("align-top", selected && "bg-primary/5")}>
+    <tr className={cn("align-top", selected && "bg-primary/5", deleted === "deleted" && "opacity-50")}>
       <td className="p-3">
         <Checkbox
           checked={selected}
@@ -75,9 +109,30 @@ const TweetRow = memo(function TweetRow({
           <HighlightedText text={tweet.text} terms={terms} search={search} />
         </p>
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          <Badge variant="outline" className="font-mono">
-            @{tweet.author}
-          </Badge>
+          {tweet.author && (
+            <Badge variant="outline" className="font-mono">
+              @{tweet.author}
+            </Badge>
+          )}
+          {tweet.kind && tweet.kind !== "post" && (
+            <Badge variant="outline">{KIND_LABEL[tweet.kind] ?? tweet.kind}</Badge>
+          )}
+          {tweet.safe && (
+            <Badge variant="outline" title="Every match sits inside a phrase that is usually harmless">
+              Likely safe
+            </Badge>
+          )}
+          {deleted && <Badge variant="secondary">{deleted === "deleted" ? "Deleted" : deleted.replace(/_/g, " ")}</Badge>}
+          {matched.length > 0 && (
+            <span className="flex flex-wrap items-center gap-1" aria-label="Why this matched">
+              <span className="text-xs text-muted-foreground">Matched</span>
+              {matched.map((m) => (
+                <Badge key={m} variant="secondary" className="font-mono">
+                  {m}
+                </Badge>
+              ))}
+            </span>
+          )}
           {showQuery && (
             <Badge
               variant="secondary"
@@ -90,6 +145,26 @@ const TweetRow = memo(function TweetRow({
         </div>
       </td>
       <td className="p-3 whitespace-nowrap text-muted-foreground">{formatDate(tweet.created_at)}</td>
+      <td className="p-3">
+        <div role="group" aria-label="Review decision" className="inline-flex gap-1">
+          <Button
+            size="xs"
+            variant={decision === "keep" ? "secondary" : "ghost"}
+            aria-pressed={decision === "keep"}
+            onClick={() => onMark(tweet.id, decision === "keep" ? null : "keep")}
+          >
+            <Check /> Keep
+          </Button>
+          <Button
+            size="xs"
+            variant={decision === "remove" ? "destructive" : "ghost"}
+            aria-pressed={decision === "remove"}
+            onClick={() => onMark(tweet.id, decision === "remove" ? null : "remove")}
+          >
+            <X /> Remove
+          </Button>
+        </div>
+      </td>
       <td className="p-3">
         {tweet.url && (
           <a
@@ -108,6 +183,7 @@ const TweetRow = memo(function TweetRow({
 })
 
 export default function ResultsPage() {
+  const router = useRouter()
   const [runs, setRuns] = useState<RunMeta[] | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
   const [rows, setRows] = useState<Tweet[] | null>(null)
@@ -118,6 +194,13 @@ export default function ResultsPage() {
   const [limit, setLimit] = useState(BATCH)
   const [confirming, setConfirming] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [meta, setMeta] = useState<RunMeta | null>(null)
+  const [reviews, setReviews] = useState<Reviews>({})
+  const [decisionFilter, setDecisionFilter] = useState(ALL)
+  const [kindFilter, setKindFilter] = useState(ALL)
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [deleted, setDeleted] = useState<Record<string, DeleteResult>>({})
+  const [resuming, setResuming] = useState(false)
   const table = useRef<HTMLTableSectionElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
 
@@ -133,6 +216,12 @@ export default function ResultsPage() {
   }, [])
 
   useEffect(() => {
+    api<{ reviews: Reviews }>("/api/reviews")
+      .then((r) => setReviews(r.reviews))
+      .catch((e) => toast.error((e as Error).message))
+  }, [])
+
+  useEffect(() => {
     if (!confirming) return
     const t = setTimeout(() => setConfirming(null), CONFIRM_MS)
     return () => clearTimeout(t)
@@ -143,8 +232,12 @@ export default function ResultsPage() {
     if (id === runId && rows !== null) return
     setRunId(id)
     setRows(null)
+    setMeta(null)
     setSelected(new Set())
     setQuery("")
+    setDecisionFilter(ALL)
+    setKindFilter(ALL)
+    setDeleted({})
     setLimit(BATCH)
   }
 
@@ -156,7 +249,11 @@ export default function ResultsPage() {
     window.history.replaceState(null, "", `/results?run=${runId}`)
     let cancelled = false
     api<{ meta: RunMeta; rows: Tweet[] }>(`/api/runs/${runId}`)
-      .then((r) => !cancelled && setRows(r.rows))
+      .then((r) => {
+        if (cancelled) return
+        setRows(r.rows)
+        setMeta(r.meta)
+      })
       .catch((e) => {
         if (cancelled) return
         toast.error((e as Error).message)
@@ -180,6 +277,11 @@ export default function ResultsPage() {
     const needle = search.trim().toLowerCase()
     return (rows ?? [])
       .filter((r) => !query || r.matched_keyword === query)
+      .filter((r) => kindFilter === ALL || (r.kind || "post") === kindFilter)
+      .filter((r) => {
+        const d = reviews[r.id]?.decision
+        return decisionFilter === ALL || (decisionFilter === "undecided" ? !d : d === decisionFilter)
+      })
       .filter(
         (r) =>
           !needle ||
@@ -187,9 +289,61 @@ export default function ResultsPage() {
           r.author.toLowerCase().includes(needle),
       )
       .sort((a, b) => (newestFirst ? -1 : 1) * a.created_at.localeCompare(b.created_at))
-  }, [rows, search, query, newestFirst])
+  }, [rows, search, query, newestFirst, kindFilter, decisionFilter, reviews])
 
   const shown = visible.slice(0, limit)
+  const kinds = useMemo(() => [...new Set((rows ?? []).map((r) => r.kind || "post"))], [rows])
+  const removeIds = useMemo(
+    () => (rows ?? []).filter((r) => reviews[r.id]?.decision === "remove" && deleted[r.id] !== "deleted"),
+    [rows, reviews, deleted],
+  )
+
+  const applyMarks = useCallback((marks: { id: string; decision: Decision | null }[]) => {
+    setReviews((prev) => {
+      const next = { ...prev }
+      for (const m of marks) {
+        if (m.decision) next[m.id] = { decision: m.decision, at: new Date().toISOString() }
+        else delete next[m.id]
+      }
+      return next
+    })
+    return api("/api/reviews", { method: "PUT", body: JSON.stringify({ marks }) }).catch((e) => {
+      toast.error((e as Error).message)
+      api<{ reviews: Reviews }>("/api/reviews").then((r) => setReviews(r.reviews))
+    })
+  }, [])
+
+  const mark = useCallback(
+    (id: string, decision: Decision | null) => applyMarks([{ id, decision }]),
+    [applyMarks],
+  )
+
+  function markSelected(decision: Decision) {
+    const ids = [...selected]
+    const previous = ids.map((id) => ({ id, decision: reviews[id]?.decision ?? null }))
+    applyMarks(ids.map((id) => ({ id, decision })))
+    setSelected(new Set())
+    toast(`Marked ${ids.length} as ${decision === "keep" ? "keep" : "remove"}.`, {
+      action: { label: "Undo", onClick: () => applyMarks(previous) },
+    })
+  }
+
+  const handleResults = useCallback((results: Record<string, DeleteResult>) => {
+    setDeleted((d) => ({ ...d, ...results }))
+  }, [])
+  const closeSheet = useCallback(() => setSheetOpen(false), [])
+
+  async function resume() {
+    if (!runId) return
+    setResuming(true)
+    try {
+      await api("/api/runs", { method: "POST", body: JSON.stringify({ resume: runId }) })
+      router.push("/run")
+    } catch (e) {
+      toast.error((e as Error).message)
+      setResuming(false)
+    }
+  }
 
   useEffect(() => {
     const el = sentinel.current
@@ -277,8 +431,26 @@ export default function ResultsPage() {
       <PageHeader
         step="Step 4"
         title="Review results"
-        description="Every run is saved in ~/.cleantwit/runs. Open tweets on X to delete them, or export a filtered list."
+        description="Mark each tweet Keep or Remove. Your decisions are remembered across runs. Nothing is deleted until you confirm."
+        action={
+          <Button
+            variant="destructive"
+            size="lg"
+            className="px-4"
+            disabled={!runId || removeIds.length === 0}
+            onClick={() => setSheetOpen(true)}
+          >
+            <Trash2 /> Delete {removeIds.length || ""} marked…
+          </Button>
+        }
       />
+      {runId && sheetOpen && (
+        <DeleteSheet
+          runId={runId}
+          onClose={closeSheet}
+          onResults={handleResults}
+        />
+      )}
 
       {runs === null ? (
         <div className="flex items-center gap-2 text-muted-foreground">
@@ -287,7 +459,7 @@ export default function ResultsPage() {
       ) : runs.length === 0 ? (
         <div
           data-reveal
-          className="rounded-xl border border-dashed p-8 text-center text-muted-foreground"
+          className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground"
         >
           No runs yet.{" "}
           <Link href="/run" className="text-primary underline-offset-4 hover:underline">
@@ -347,7 +519,7 @@ export default function ResultsPage() {
             </Button>
           </aside>
 
-          <section data-reveal className="min-w-0 rounded-xl border bg-card/60">
+          <section data-reveal className="min-w-0 rounded-2xl bg-card ring-1 ring-foreground/6">
             <div className="flex flex-wrap items-center gap-2 border-b p-3">
               <div className="relative min-w-48 flex-1">
                 <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -362,30 +534,105 @@ export default function ResultsPage() {
                 />
               </div>
               {showQuery && (
-                <select
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
+                <Select
+                  items={[
+                    { value: ALL_QUERIES, label: "All queries" },
+                    ...matchedQueries.map((q) => ({ value: q, label: q })),
+                  ]}
+                  value={query || ALL_QUERIES}
+                  onValueChange={(v) => {
+                    setQuery(!v || v === ALL_QUERIES ? "" : v)
                     setLimit(BATCH)
                   }}
-                  className="h-8 max-w-56 truncate rounded-lg border border-input bg-input/30 px-2 text-sm"
-                  aria-label="Filter by query"
                 >
-                  <option value="">All queries</option>
-                  {matchedQueries.map((q) => (
-                    <option key={q} value={q}>
-                      {q}
-                    </option>
+                  <SelectTrigger className="max-w-56" aria-label="Filter by query">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_QUERIES}>All queries</SelectItem>
+                    {matchedQueries.map((q) => (
+                      <SelectItem key={q} value={q}>
+                        {q}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Select
+                items={DECISION_FILTERS}
+                value={decisionFilter}
+                onValueChange={(v) => {
+                  setDecisionFilter(v ?? ALL)
+                  setLimit(BATCH)
+                }}
+              >
+                <SelectTrigger className="max-w-44" aria-label="Filter by review decision">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DECISION_FILTERS.map((f) => (
+                    <SelectItem key={f.value} value={f.value}>
+                      {f.label}
+                    </SelectItem>
                   ))}
-                </select>
+                </SelectContent>
+              </Select>
+              {kinds.length > 1 && (
+                <Select
+                  items={[
+                    { value: ALL, label: "All types" },
+                    ...kinds.map((k) => ({ value: k, label: KIND_LABEL[k] ?? k })),
+                  ]}
+                  value={kindFilter}
+                  onValueChange={(v) => {
+                    setKindFilter(v ?? ALL)
+                    setLimit(BATCH)
+                  }}
+                >
+                  <SelectTrigger className="max-w-36" aria-label="Filter by tweet type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL}>All types</SelectItem>
+                    {kinds.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {KIND_LABEL[k] ?? k}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
               <Button variant="outline" onClick={() => setNewestFirst((v) => !v)}>
                 <ArrowDownUp /> {newestFirst ? "Newest" : "Oldest"}
               </Button>
-              <Button onClick={exportCsv} disabled={!visible.length}>
+              <Button variant="outline" onClick={exportCsv} disabled={!visible.length}>
                 <Download /> Export {selected.size ? `${selected.size} selected` : visible.length}
               </Button>
             </div>
+
+            {selected.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2 text-sm">
+                <span className="mr-auto tabular-nums">{selected.size} selected</span>
+                <Button size="sm" variant="outline" onClick={() => markSelected("keep")}>
+                  <Check /> Keep
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => markSelected("remove")}>
+                  <X /> Remove
+                </Button>
+              </div>
+            )}
+
+            {meta?.resumable && (
+              <div className="flex flex-wrap items-center gap-3 border-b bg-muted/40 px-4 py-3 text-sm">
+                <p className="mr-auto">
+                  This run {meta.status === "error" ? "hit an error" : "was interrupted"} after{" "}
+                  {meta.completed_queries.length} of {meta.queries.length} queries.
+                </p>
+                <Button size="sm" onClick={resume} disabled={resuming}>
+                  {resuming ? <Loader2 className="animate-spin" /> : <Play />} Resume
+                </Button>
+              </div>
+            )}
 
             {!runId ? (
               <p className="p-6 text-sm text-muted-foreground">Pick a run.</p>
@@ -411,6 +658,7 @@ export default function ResultsPage() {
                       </th>
                       <th className="p-3 font-normal">Tweet</th>
                       <th className="w-32 p-3 font-normal">Date</th>
+                      <th className="w-40 p-3 font-normal">Review</th>
                       <th className="w-10 p-3" />
                     </tr>
                   </thead>
@@ -423,7 +671,10 @@ export default function ResultsPage() {
                         search={search}
                         selected={selected.has(r.id)}
                         showQuery={showQuery}
+                        decision={reviews[r.id]?.decision}
+                        deleted={deleted[r.id]}
                         onToggle={toggle}
+                        onMark={mark}
                       />
                     ))}
                   </tbody>

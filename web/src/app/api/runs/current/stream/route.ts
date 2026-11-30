@@ -23,7 +23,7 @@ export async function GET(request: Request) {
       }
       const unsubscribe = subscribe((event) => {
         send(event)
-        if (event.type === "done") {
+        if (event.type === "done" || event.type === "delete_done") {
           unsubscribe()
           controller.close()
         }

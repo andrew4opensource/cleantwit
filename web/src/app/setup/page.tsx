@@ -8,10 +8,10 @@ import { PageHeader } from "@/components/page-header"
 import { Reveal } from "@/components/reveal"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { api } from "@/lib/api"
-import type { Doctor } from "@/lib/types"
+import type { Doctor, SelectorHealth } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-type State = "ok" | "fail" | "pending"
+type State = "ok" | "fail" | "pending" | "idle"
 
 function Row({
   state,
@@ -25,7 +25,7 @@ function Row({
   children?: React.ReactNode
 }) {
   return (
-    <div data-reveal className="flex flex-wrap items-center gap-4 rounded-xl border bg-card/60 p-5">
+    <div data-reveal className="flex flex-wrap items-center gap-4 rounded-2xl bg-card ring-1 ring-foreground/6 p-5">
       <span
         className={cn(
           "grid size-8 shrink-0 place-items-center rounded-full border",
@@ -38,6 +38,8 @@ function Row({
           <Check className="size-4" />
         ) : state === "fail" ? (
           <X className="size-4" />
+        ) : state === "idle" ? (
+          <span className="size-1.5 rounded-full bg-muted-foreground/50" />
         ) : (
           <Loader2 className="size-4 animate-spin" />
         )}
@@ -54,6 +56,8 @@ function Row({
 export default function SetupPage() {
   const [doctor, setDoctor] = useState<Doctor | null>(null)
   const [launching, setLaunching] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [health, setHealth] = useState<SelectorHealth | null | undefined>(undefined)
 
   const refresh = useCallback(
     () =>
@@ -88,6 +92,18 @@ export default function SetupPage() {
       toast.error((e as Error).message)
     } finally {
       setLaunching(false)
+    }
+  }
+
+  async function checkScraper() {
+    setChecking(true)
+    try {
+      const report = await api<Doctor>("/api/doctor?selectors")
+      setHealth(report.selectors ?? null)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -148,6 +164,26 @@ export default function SetupPage() {
                   : "Log into x.com in the cleantwit Chrome window, with a password or Google. This page updates on its own."
           }
         />
+        {ready && (
+          <Row
+            state={health === undefined ? "idle" : health?.ok ? "ok" : "fail"}
+            title="Scraper check"
+            body={
+              health === undefined
+                ? "Optional. Runs one search on x.com to confirm cleantwit can still read tweets."
+                : health === null
+                  ? "Chrome must be running and logged in."
+                  : health.ok
+                    ? `X's page layout is readable (${health.articles} tweets read).`
+                    : `X changed its page layout (${health.broken.join(", ")} not found). Update the selectors in scraper.py.`
+            }
+          >
+            <Button variant="outline" onClick={checkScraper} disabled={checking}>
+              {checking && <Loader2 className="animate-spin" />}
+              {health === undefined ? "Check" : "Check again"}
+            </Button>
+          </Row>
+        )}
       </div>
       <div data-reveal className="mt-8 flex justify-end">
         <Link

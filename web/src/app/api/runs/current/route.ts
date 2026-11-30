@@ -4,7 +4,9 @@ import { currentRun, stopRun } from "@/lib/run-manager.server"
 export async function GET() {
   await connection()
   const run = currentRun()
-  return Response.json(run ? { active: !run.finished, events: run.events } : { active: false, events: [] })
+  return Response.json(run
+      ? { active: !run.finished, kind: run.kind, events: run.events }
+      : { active: false, kind: null, events: [] })
 }
 
 export async function DELETE() {

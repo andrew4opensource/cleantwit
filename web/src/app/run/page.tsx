@@ -11,7 +11,7 @@ import { Reveal } from "@/components/reveal"
 import { Badge } from "@/components/ui/badge"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { api } from "@/lib/api"
-import { allQueries, DEFAULT_SAVED } from "@/lib/saved-queries"
+import { allQueries, DEFAULT_SAVED, kindFlags } from "@/lib/saved-queries"
 import type { Preset, RunEvent, SavedQueries } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
@@ -25,10 +25,15 @@ function summarize(events: RunEvent[], planned: string[]) {
   let total = 0
   let current = -1
   let done: Extract<RunEvent, { type: "done" }> | null = null
+  let skipped = 0
   const errors: string[] = []
 
   for (const e of events) {
-    if (e.type === "query_start") {
+    if (e.type === "run_start") {
+      skipped = e.skipped ?? 0
+      total = e.total ?? total
+      count = e.count ?? count
+    } else if (e.type === "query_start") {
       count = e.count
       current = e.index
       byIndex.set(e.index, { keyword: e.keyword, found: 0, status: "running" })
@@ -47,10 +52,13 @@ function summarize(events: RunEvent[], planned: string[]) {
   }
 
   const rows: QueryState[] = Array.from({ length: count }, (_, i) =>
-    byIndex.get(i) ?? { keyword: planned[i] ?? "…", found: 0, status: "pending" },
+    byIndex.get(i) ??
+    (i < skipped
+      ? { keyword: planned[i] ?? `Query ${i + 1}`, found: 0, status: "done" as const }
+      : { keyword: planned[i] ?? "…", found: 0, status: "pending" as const }),
   )
   const finished = rows.filter((r) => r.status === "done").length
-  return { rows, total, done, errors, progress: count ? finished / count : 0 }
+  return { rows, total, done, errors, skipped, progress: count ? finished / count : 0 }
 }
 
 export default function RunPage() {
@@ -82,12 +90,13 @@ export default function RunPage() {
     Promise.all([
       api<{ presets: Preset[] }>("/api/presets"),
       api<SavedQueries | null>("/api/queries"),
-      api<{ active: boolean; events: RunEvent[] }>("/api/runs/current"),
+      api<{ active: boolean; kind: string | null; events: RunEvent[] }>("/api/runs/current"),
     ])
       .then(([p, q, current]) => {
         const s = { ...DEFAULT_SAVED, ...q }
         setSaved(s)
         setPlanned(allQueries(s, p.presets))
+        if (current.kind === "delete") return
         if (current.active) {
           setActive(true)
           attach()
@@ -113,7 +122,12 @@ export default function RunPage() {
     try {
       await api("/api/runs", {
         method: "POST",
-        body: JSON.stringify({ queries: planned, maxTweets: saved.maxTweets, live: saved.live }),
+        body: JSON.stringify({
+          queries: planned,
+          maxTweets: saved.maxTweets,
+          live: saved.live,
+          ...kindFlags(saved),
+        }),
       })
       setActive(true)
       attach()
@@ -152,7 +166,7 @@ export default function RunPage() {
       />
 
       {planned.length === 0 && !active && events.length === 0 && (
-        <div data-reveal className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+        <div data-reveal className="rounded-2xl border border-dashed p-8 text-center text-muted-foreground">
           No queries yet.{" "}
           <Link href="/queries" className="text-primary underline-offset-4 hover:underline">
             Build some first
@@ -162,9 +176,14 @@ export default function RunPage() {
       )}
 
       {(showRows.length > 0 || events.length > 0) && (
-        <div data-reveal className="rounded-xl border bg-card/60">
+        <div data-reveal className="rounded-2xl bg-card ring-1 ring-foreground/6">
           <div className="flex flex-wrap items-center gap-4 border-b p-5">
             <div className="flex-1">
+              {summary.skipped > 0 && (
+                <p className="mb-1 text-sm text-primary">
+                  Resumed: {summary.skipped} {summary.skipped === 1 ? "query was" : "queries were"} already done.
+                </p>
+              )}
               <p className="text-sm text-muted-foreground">Tweets found</p>
               <p className="text-4xl font-semibold tabular-nums">{summary.total}</p>
             </div>
