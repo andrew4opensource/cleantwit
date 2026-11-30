@@ -1,6 +1,6 @@
 [project]
 name = "cleantwit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Find the tweets you'd regret. Searches your own X history through your logged-in Chrome and exports matches to CSV."
 readme = "README.md"
 license = "MIT"
@@ -12,9 +12,20 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Utilities",
 ]
 dependencies = ["playwright>=1.45"]
+
+[project.urls]
+Documentation = "https://github.com/OWNER/cleantwit#readme"
+Source = "https://github.com/OWNER/cleantwit"
+Issues = "https://github.com/OWNER/cleantwit/issues"
 
 [project.scripts]
 cleantwit = "cleantwit.__main__:main"
