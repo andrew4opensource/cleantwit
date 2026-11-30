@@ -10,6 +10,12 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 export const metadata: Metadata = {
   title: "cleantwit",
   description: "Find the tweets you'd regret. Runs locally, read-only.",
+  openGraph: {
+    title: "cleantwit",
+    description: "Find the tweets you'd regret. Runs locally, read-only.",
+    siteName: "cleantwit",
+  },
+  twitter: { card: "summary_large_image", title: "cleantwit" },
 }
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
