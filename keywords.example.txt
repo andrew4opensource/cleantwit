@@ -1,0 +1,11 @@
+# One search query per line. Lines starting with # are ignored.
+# Same syntax as the x.com search box. Copy this file to keywords.txt and edit.
+#
+#   from:yourhandle                       every tweet you posted (search-visible)
+#   from:yourhandle "exact phrase"        tweets containing a phrase
+#   from:yourhandle (word1 OR word2)      tweets containing any of the words
+#   from:yourhandle until:2020-01-01      tweets older than a date
+#   from:yourhandle since:2019-01-01 until:2020-01-01
+
+from:yourhandle (drunk OR hate OR stupid)
+from:yourhandle until:2018-01-01

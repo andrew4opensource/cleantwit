@@ -1,0 +1,31 @@
+{
+  "language": "id",
+  "label": "Bahasa Indonesia",
+  "categories": [
+    {
+      "id": "kasar",
+      "label": "Kata kasar",
+      "words": ["anjing", "anjg", "ajg", "anjir", "jir", "jing", "asu", "asw", "bangsat", "bgst", "babi", "bajingan", "kampret", "tai", "tahi", "cok", "jancok", "jancuk", "bacot", "kontol", "kntl", "memek", "ngentot", "ngentd"]
+    },
+    {
+      "id": "hinaan",
+      "label": "Hinaan",
+      "words": ["goblok", "goblog", "tolol", "bego", "bodoh", "idiot", "dongo", "otak udang", "sinting", "gila", "cacat", "autis"]
+    },
+    {
+      "id": "sara",
+      "label": "SARA & hate",
+      "words": ["rasis", "kafir", "cina", "aseng", "nig", "gay", "gei", "homo", "bencong", "banci", "boti", "lgbt"]
+    },
+    {
+      "id": "dewasa",
+      "label": "Konten dewasa",
+      "words": ["sange", "bokep", "coli", "colmek", "lendir", "toket", "open bo"]
+    },
+    {
+      "id": "curhat",
+      "label": "Curhat & oversharing",
+      "words": ["benci kerja", "bos gw", "mantan", "pengen mati", "bolos", "mabok"]
+    }
+  ]
+}

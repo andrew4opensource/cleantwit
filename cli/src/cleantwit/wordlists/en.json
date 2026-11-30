@@ -1,0 +1,36 @@
+{
+  "language": "en",
+  "label": "English",
+  "categories": [
+    {
+      "id": "profanity",
+      "label": "Profanity",
+      "words": ["fuck", "fucking", "fk", "fkn", "shit", "shi", "bitch", "ass", "asshole", "damn", "dick", "piss", "crap", "wtf", "stfu", "tf"]
+    },
+    {
+      "id": "insults",
+      "label": "Insults",
+      "words": ["idiot", "stupid", "dumb", "moron", "loser", "retard", "retarded", "ugly", "pathetic", "trash", "clown"]
+    },
+    {
+      "id": "slurs",
+      "label": "Slurs & hate",
+      "words": ["fag", "faggot", "nigga", "nigger", "tranny", "spic", "chink", "kike", "dyke", "gay", "racist"]
+    },
+    {
+      "id": "nsfw",
+      "label": "NSFW",
+      "words": ["sex", "horny", "nudes", "porn", "boobs", "thicc", "nsfw"]
+    },
+    {
+      "id": "substances",
+      "label": "Drinking & drugs",
+      "words": ["drunk", "wasted", "hungover", "weed", "high", "stoned", "blazed", "shots"]
+    },
+    {
+      "id": "regret",
+      "label": "Work & oversharing",
+      "words": ["hate my job", "my boss", "skip work", "calling in sick", "my ex", "kill me"]
+    }
+  ]
+}

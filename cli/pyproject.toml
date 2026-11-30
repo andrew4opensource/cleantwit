@@ -1,0 +1,41 @@
+[project]
+name = "cleantwit"
+version = "0.1.0"
+description = "Find the tweets you'd regret. Searches your own X history through your logged-in Chrome and exports matches to CSV."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Andrew Devito Aryo" }]
+keywords = ["twitter", "x", "tweets", "cleanup", "privacy", "playwright", "cdp"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+]
+dependencies = ["playwright>=1.45"]
+
+[project.scripts]
+cleantwit = "cleantwit.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cleantwit"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
