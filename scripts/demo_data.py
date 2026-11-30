@@ -1,0 +1,74 @@
+import json
+import random
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cli" / "src"))
+
+from cleantwit import runs  # noqa: E402
+from cleantwit.scraper import write_csv  # noqa: E402
+
+HANDLE = "demo_user"
+TWEETS = [
+    "ok who decided mondays should exist, this is so stupid",
+    "drunk at 2am writing my manifesto about pineapple pizza. it's a masterpiece",
+    "hot take: my boss would not survive one day of my job",
+    "pretty sure I'm the only person who hates this song. damn it's bad",
+    "calling in sick to finish the new season, don't tell my manager",
+    "my ex texted 'u up'. absolutely not",
+    "wtf is this weather, I'm moving to the sun",
+    "this crypto is going to 100x, mark my words (2021 me was confident)",
+    "idiot drivers everywhere today, how do you even get a license",
+    "hungover and still made it to class. legend behavior",
+    "I will never understand people who reply-all",
+    "stfu about the finale, some of us haven't watched it",
+    "skip work tomorrow? skip work tomorrow.",
+    "the ugly sweater contest was rigged and I will not be taking questions",
+    "this is so dumb but I cried at a car commercial",
+    "crap, forgot my password again",
+]
+QUERIES = [
+    f"from:{HANDLE} (stupid OR idiot OR dumb OR ugly OR crap OR damn OR wtf OR stfu)",
+    f"from:{HANDLE} (drunk OR hungover)",
+    f'from:{HANDLE} ("my boss" OR "skip work" OR "calling in sick" OR "my ex")',
+]
+
+
+def main(home: Path) -> None:
+    base = home / "runs"
+    random.seed(7)
+    start = datetime(2015, 3, 1, tzinfo=timezone.utc)
+    rows = []
+    for i, text in enumerate(TWEETS):
+        when = start + timedelta(days=random.randint(0, 3000), minutes=random.randint(0, 1440))
+        tweet_id = str(1_000_000_000_000_000_000 + i * 7919)
+        rows.append({
+            "id": tweet_id,
+            "author": HANDLE,
+            "created_at": when.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "text": text,
+            "url": f"https://x.com/{HANDLE}/status/{tweet_id}",
+            "matched_keyword": QUERIES[i % len(QUERIES)],
+        })
+    path = runs.create_run(QUERIES, max_tweets=3000, live=False, base=base)
+    write_csv(str(path / runs.RESULTS), rows)
+    runs.finish_run(path, total=len(rows), status="done")
+
+    saved = {
+        "handle": HANDLE,
+        "languages": [],
+        "categories": ["en:profanity", "en:insults", "en:regret"],
+        "extraWords": "crypto",
+        "since": "",
+        "until": "2022-01-01",
+        "custom": "",
+        "maxTweets": 3000,
+        "live": False,
+    }
+    (home / "queries.json").write_text(json.dumps(saved, indent=2))
+    print(f"Seeded {len(rows)} fake tweets in {path}")
+
+
+if __name__ == "__main__":
+    main(Path(sys.argv[1] if len(sys.argv) > 1 else ".demo-home").resolve())

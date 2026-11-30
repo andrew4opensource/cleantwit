@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "cleantwit-ui",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--project", "cli", "cleantwit", "ui", "--no-open"],
+      "port": 4177
+    },
+    {
+      "name": "cleantwit-ui-demo",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["CLEANTWIT_HOME=.demo-home", "uv", "run", "--project", "cli", "cleantwit", "ui", "--no-open"],
+      "port": 4177
+    }
+  ]
+}
