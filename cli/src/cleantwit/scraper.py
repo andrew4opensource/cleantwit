@@ -3,6 +3,7 @@ import random
 import re
 import time
 from collections.abc import Callable
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 FIELDS = ["id", "author", "created_at", "text", "url", "matched_keyword"]
@@ -10,6 +11,33 @@ CDP_URL = "http://localhost:9222"
 MAX_STALLS = 6
 
 EventHandler = Callable[[dict], None]
+
+TWITTER_EPOCH_MS = 1288834974657
+
+# X ships its DOM without stable test ids, and a quoted tweet is an <article> nested inside the
+# quoting one. So: only top-level articles, the tweet's own permalink (first plain /status/ID
+# link outside any nested article), and its first div[lang] outside nested articles.
+# The older data-testid / <time> selectors stay as fallbacks in case X brings them back.
+EXTRACT_JS = r"""
+() => {
+  const outside = (root, el) => el.closest('article') === root;
+  return [...document.querySelectorAll('article')]
+    .filter((a) => !a.parentElement || !a.parentElement.closest('article'))
+    .map((a) => {
+      const links = [...a.querySelectorAll('a[href*="/status/"]')].filter((l) => outside(a, l));
+      const own = links.find((l) => /^\/[^/]+\/status\/\d+$/.test(l.getAttribute('href') || ''));
+      const textEl =
+        [...a.querySelectorAll('div[data-testid="tweetText"]')].find((e) => outside(a, e)) ||
+        [...a.querySelectorAll('div[lang]')].find((e) => outside(a, e));
+      const timeEl = [...a.querySelectorAll('time[datetime]')].find((e) => outside(a, e));
+      return {
+        href: own ? own.getAttribute('href') : null,
+        text: textEl ? textEl.innerText : '',
+        datetime: timeEl ? timeEl.getAttribute('datetime') : '',
+      };
+    });
+}
+"""
 
 
 def _noop(_event: dict) -> None:
@@ -28,6 +56,31 @@ def extract_tweet_id(href: str | None) -> str | None:
 def extract_author(href: str | None) -> str:
     m = re.match(r"^/([^/]+)/status/\d+", href or "")
     return m.group(1) if m else ""
+
+
+def snowflake_time(tweet_id: str) -> str:
+    try:
+        ms = (int(tweet_id) >> 22) + TWITTER_EPOCH_MS
+    except ValueError:
+        return ""
+    dt = datetime.fromtimestamp(ms / 1000, tz=timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.") + f"{dt.microsecond // 1000:03d}Z"
+
+
+def build_row(item: dict, keyword: str) -> dict | None:
+    href = item.get("href")
+    tweet_id = extract_tweet_id(href)
+    if not tweet_id:
+        return None
+    text = " ".join((item.get("text") or "").split())
+    return {
+        "id": tweet_id,
+        "author": extract_author(href),
+        "created_at": item.get("datetime") or snowflake_time(tweet_id),
+        "text": text,
+        "url": f"https://x.com{href}",
+        "matched_keyword": keyword,
+    }
 
 
 def load_keywords(path: str) -> list[str]:
@@ -61,37 +114,30 @@ def search_keyword(page, keyword, seen_ids, rows, max_tweets, live, on_event=_no
     human_delay(2, 4)
 
     start_count = len(rows)
+    pending_text: dict[str, dict] = {}
     stall_count = 0
     last_count = len(rows)
 
     while len(rows) < max_tweets and stall_count < MAX_STALLS:
-        for article in page.query_selector_all("article"):
-            try:
-                link_el = article.query_selector('a[href*="/status/"]')
-                href = link_el.get_attribute("href") if link_el else None
-                tweet_id = extract_tweet_id(href)
-                if not tweet_id or tweet_id in seen_ids:
-                    continue
-
-                text_el = article.query_selector('div[data-testid="tweetText"]')
-                text = text_el.inner_text() if text_el else ""
-
-                time_el = article.query_selector("time")
-                created_at = time_el.get_attribute("datetime") if time_el else ""
-
-                seen_ids.add(tweet_id)
-                rows.append(
-                    {
-                        "id": tweet_id,
-                        "author": extract_author(href),
-                        "created_at": created_at,
-                        "text": text.replace("\n", " ").replace("\r", " "),
-                        "url": f"https://x.com{href}" if href else "",
-                        "matched_keyword": keyword,
-                    }
-                )
-            except Exception:
+        try:
+            items = page.evaluate(EXTRACT_JS)
+        except Exception:
+            items = []
+        for item in items:
+            row = build_row(item, keyword)
+            if row is None:
                 continue
+            if row["id"] in seen_ids:
+                # Articles can be captured before their text renders; fill it in on a later pass.
+                if row["text"] and row["id"] in pending_text:
+                    pending_text.pop(row["id"])["text"] = row["text"]
+                continue
+            seen_ids.add(row["id"])
+            rows.append(row)
+            if not row["text"]:
+                pending_text[row["id"]] = row
+            if len(rows) >= max_tweets:
+                break
 
         page.mouse.wheel(0, random.randint(800, 1400))
         human_delay(1.5, 3.5)
