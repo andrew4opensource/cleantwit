@@ -167,6 +167,24 @@ def cmd_doctor(args) -> int:
 
 
 def cmd_runs(args) -> int:
+    if args.delete_all:
+        deleted = runs.delete_all_runs(force=args.force)
+        emit({"deleted": deleted}) if args.json else print(f"Deleted {len(deleted)} runs.")
+        return 0
+    if args.delete:
+        if not args.run_id:
+            print("Pass the run id to delete, or --delete-all.", file=sys.stderr)
+            return 2
+        try:
+            ok = runs.delete_run(args.run_id, force=args.force)
+        except (ValueError, runs.RunInProgress) as e:
+            emit({"error": str(e)}) if args.json else print(e, file=sys.stderr)
+            return 1
+        if args.json:
+            emit({"deleted": [args.run_id] if ok else []})
+        else:
+            print(f"Deleted run {args.run_id}." if ok else f"No run {args.run_id}")
+        return 0 if ok else 1
     if args.run_id:
         path = runs_dir() / args.run_id
         meta = runs.read_meta(path)
@@ -294,6 +312,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("runs", help="List past runs, or show one")
     r.add_argument("run_id", nargs="?")
+    r.add_argument("--delete", action="store_true", help="Delete this run and its files")
+    r.add_argument("--delete-all", action="store_true", help="Delete every finished run")
+    r.add_argument("--force", action="store_true", help="Also delete runs marked running")
     r.add_argument("--json", action="store_true")
     r.set_defaults(func=cmd_runs)
 

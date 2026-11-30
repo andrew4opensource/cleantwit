@@ -1,5 +1,7 @@
 import csv
 import json
+import re
+import shutil
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -90,3 +92,34 @@ def read_results(path: Path) -> list[dict]:
         return []
     with results.open(encoding="utf-8", newline="") as f:
         return list(csv.DictReader(f))
+
+
+RUN_ID = re.compile(r"^[\w-]+$")
+
+
+class RunInProgress(RuntimeError):
+    pass
+
+
+def delete_run(run_id: str, base: Path | None = None, force: bool = False) -> bool:
+    base = base or runs_dir()
+    if not RUN_ID.match(run_id):
+        raise ValueError(f"Invalid run id: {run_id!r}")
+    path = base / run_id
+    meta = read_meta(path)
+    if meta is None:
+        return False
+    if meta.status == "running" and not force:
+        raise RunInProgress(f"Run {run_id} is still running.")
+    shutil.rmtree(path)
+    return True
+
+
+def delete_all_runs(base: Path | None = None, force: bool = False) -> list[str]:
+    deleted = []
+    for meta in list_runs(base):
+        if meta.status == "running" and not force:
+            continue
+        if delete_run(meta.id, base, force=force):
+            deleted.append(meta.id)
+    return deleted
