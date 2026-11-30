@@ -66,6 +66,13 @@ export function startRun(queries: string[], maxTweets: number, live: boolean): A
   return run
 }
 
+export function activeRunId(): string | null {
+  const run = store.__cleantwitRun
+  if (!run || run.finished) return null
+  const start = run.events.find((e) => e.type === "run_start")
+  return start && start.type === "run_start" ? start.run_id : null
+}
+
 export function stopRun(): boolean {
   const run = store.__cleantwitRun
   if (!run || run.finished) return false

@@ -29,3 +29,11 @@ export async function POST(request: Request) {
     return Response.json({ error: (e as Error).message }, { status: 409 })
   }
 }
+
+export async function DELETE() {
+  try {
+    return Response.json(await runCliJson<{ deleted: string[] }>(["runs", "--delete-all", "--json"]))
+  } catch (e) {
+    return Response.json({ error: (e as Error).message }, { status: 500 })
+  }
+}
