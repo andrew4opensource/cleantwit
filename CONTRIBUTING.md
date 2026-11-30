@@ -46,7 +46,8 @@ Small fixes, preset additions and docs don't need a spec.
 ## Adding a preset language
 
 1. Copy `cli/src/cleantwit/wordlists/en.json` to `<language-code>.json`.
-2. Set `language`, `label` and translate the categories. Include common slang, abbreviations and misspellings people actually type.
+2. Set `language`, `label` and `note`, then translate the categories. Include common slang, abbreviations and misspellings people actually type.
+   - Slur categories are for words used *as* slurs. Neutral identity, religion or ethnicity words that may appear in heated tweets go in the sensitive-topics category instead, never alongside slurs.
 3. Run `uv run --project cli pytest` and `cleantwit presets` to check it loads.
 
 ## Commits

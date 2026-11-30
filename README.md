@@ -26,7 +26,7 @@ cleantwit runs on your machine and uses your own browser session. It only reads.
 
 ## Features
 
-- **Word-list presets** in English and Bahasa Indonesia: profanity, insults, slurs, NSFW, drinking, oversharing. Tick categories, add your own words, set a date range.
+- **Word-list presets** in English and Bahasa Indonesia: profanity, insults, slurs, sensitive topics, NSFW, drinking, oversharing. Tick categories, add your own words, set a date range.
 - **Raw X search** for anything else: `from:you "exact phrase"`, `until:2018-01-01`, and so on.
 - **Live progress** while it scrolls each search, with Stop that keeps what it found so far.
 - **Results viewer**: search, sort, filter by query, open each tweet on X, export the rows you pick to CSV.
@@ -117,7 +117,11 @@ Start from [`keywords.example.txt`](keywords.example.txt). Output columns: `id, 
 
 ## Presets
 
-Word lists live in [`cli/src/cleantwit/wordlists/`](cli/src/cleantwit/wordlists), one JSON file per language. They are deliberately blunt: they exist to *find* offensive content in your own history. Adding a language is a great first contribution. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Word lists live in [`cli/src/cleantwit/wordlists/`](cli/src/cleantwit/wordlists), one JSON file per language. Adding a language is a great first contribution. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+> **Content note:** the word lists contain profanity, slurs and explicit terms. They exist only so cleantwit can *find* that content in your own tweets. Listing a word is not an endorsement, and not a judgement of the people it refers to.
+>
+> Neutral words that often show up in heated tweets (for example `gay` or `racist`) are kept apart in a **Sensitive topics** category, so they're never lumped in with slurs. Expect it to flag ordinary tweets too. Nothing is selected by default.
 
 ## Privacy
 
