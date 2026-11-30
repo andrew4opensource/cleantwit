@@ -58,7 +58,7 @@ def main(home: Path) -> None:
     saved = {
         "handle": HANDLE,
         "languages": [],
-        "categories": ["en:profanity", "en:insults", "en:regret"],
+        "categories": ["en:substances", "en:regret"],
         "extraWords": "crypto",
         "since": "",
         "until": "2022-01-01",

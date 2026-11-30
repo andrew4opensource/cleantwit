@@ -4,14 +4,32 @@
     {
       "name": "cleantwit-ui",
       "runtimeExecutable": "uv",
-      "runtimeArgs": ["run", "--project", "cli", "cleantwit", "ui", "--no-open"],
+      "runtimeArgs": [
+        "run",
+        "--project",
+        "cli",
+        "cleantwit",
+        "ui",
+        "--no-open"
+      ],
       "port": 4177
     },
     {
       "name": "cleantwit-ui-demo",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["CLEANTWIT_HOME=.demo-home", "uv", "run", "--project", "cli", "cleantwit", "ui", "--no-open"],
-      "port": 4177
+      "runtimeArgs": [
+        "CLEANTWIT_HOME=.demo-home",
+        "uv",
+        "run",
+        "--project",
+        "cli",
+        "cleantwit",
+        "ui",
+        "--no-open",
+        "--port",
+        "4178"
+      ],
+      "port": 4178
     }
   ]
 }
