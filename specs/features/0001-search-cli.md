@@ -30,6 +30,7 @@ The `cleantwit` command runs X searches in the user's debug Chrome, collects mat
 - [x] **AC6**: `cleantwit chrome` starts Chrome with `--user-data-dir=~/.cleantwit/chrome-profile`, and `doctor` reports Chrome found, port reachable, open tab count and x.com login. (manual)
 - [x] **AC7**: Given the debug Chrome is running with no windows, when `cleantwit chrome` runs, then it opens an x.com tab in that instance instead of reporting it's already running. (manual, throwaway instance on port 9333)
 - [x] **AC8**: `doctor` never attaches Playwright to the browser, so polling doesn't disturb a sign-in in progress. (`test_cdp.py` for the WebSocket client; manual Google sign-in)
+- [x] **AC9**: Given a search result that quotes another tweet, then only the quoting tweet is saved, with its own text, and every row has a `created_at`. (`test_build_row_*`, `test_snowflake_*`; live check: 30/30 rows own-author, 0 missing dates)
 
 ## UX
 
@@ -59,5 +60,5 @@ CSV columns: `id, author, created_at, text, url, matched_keyword`.
 
 ## Implementation notes
 
-- `cli/src/cleantwit/__main__.py` (argparse subcommands), `cdp.py` (stdlib browser-level CDP client), `scraper.py` (search loop, unchanged DOM selectors from the original script), `chrome.py`, `runs.py`, `paths.py`.
+- `cli/src/cleantwit/__main__.py` (argparse subcommands), `cdp.py` (stdlib browser-level CDP client), `scraper.py` (search loop; `EXTRACT_JS` reads top-level articles and `div[lang]` text because X dropped `data-testid`/`<time>` from search results in 2026-11; dates decoded from the tweet id), `chrome.py`, `runs.py`, `paths.py`.
 - Tests: `cli/tests/test_scraper.py`, `test_runs.py`.

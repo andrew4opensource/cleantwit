@@ -60,4 +60,4 @@ The repo ships an agent kit: `CLAUDE.md`, rules in `.claude/rules/`, skills (`ne
 
 ## When X changes its markup
 
-Scraping depends on X's DOM. If searches return nothing, check the selectors in `cli/src/cleantwit/scraper.py` (`article`, `a[href*="/status/"]`, `div[data-testid="tweetText"]`, `time`) against the current x.com page, and open an issue with what changed.
+Scraping depends on X's DOM. If searches return nothing, or rows come back without text, check `EXTRACT_JS` in `cli/src/cleantwit/scraper.py` against the current x.com search page. It reads top-level `article` elements (quoted tweets are nested ones), the tweet's own `/user/status/ID` link and its first `div[lang]`. Dates come from the tweet id, so they don't depend on markup. Open an issue with what changed.
