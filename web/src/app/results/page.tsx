@@ -127,7 +127,7 @@ export default function ResultsPage() {
         setRuns(runs)
         const fromUrl = new URLSearchParams(window.location.search).get("run")
         const known = runs.some((r) => r.id === fromUrl)
-        selectRun(known ? fromUrl : (runs[0]?.id ?? null))
+        setRunId(known ? fromUrl : (runs[0]?.id ?? null))
       })
       .catch((e) => toast.error((e as Error).message))
   }, [])
@@ -139,6 +139,8 @@ export default function ResultsPage() {
   }, [confirming])
 
   function selectRun(id: string | null) {
+    // Rows reload only when runId changes, so clearing them for the current run would spin forever.
+    if (id === runId && rows !== null) return
     setRunId(id)
     setRows(null)
     setSelected(new Set())
