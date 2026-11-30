@@ -3,9 +3,11 @@ import os
 import platform
 import shutil
 import subprocess
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .cdp import browser_call
 from .paths import chrome_profile_dir
 
 DEBUG_PORT = 9222
@@ -73,13 +75,33 @@ def launch(port: int = DEBUG_PORT, url: str = "https://x.com/home") -> subproces
     )
 
 
-def is_logged_in(port: int = DEBUG_PORT) -> bool | None:
-    from playwright.sync_api import sync_playwright
-
-    if not is_reachable(port):
+def page_count(port: int = DEBUG_PORT) -> int | None:
+    try:
+        with urllib.request.urlopen(f"http://localhost:{port}/json/list", timeout=1.5) as r:
+            return sum(1 for t in json.load(r) if t.get("type") == "page")
+    except (OSError, ValueError):
         return None
-    with sync_playwright() as p:
-        browser = p.chromium.connect_over_cdp(f"http://localhost:{port}")
-        context = browser.contexts[0] if browser.contexts else browser.new_context()
-        cookies = context.cookies(["https://x.com"])
-    return any(c["name"] == "auth_token" and c["value"] for c in cookies)
+
+
+def open_window(port: int = DEBUG_PORT, url: str = "https://x.com/home") -> bool:
+    # On macOS, closing the last window leaves Chrome running with the debug port open, so a
+    # relaunch would collide with the live profile. Ask the running instance for a new tab instead.
+    target = f"http://localhost:{port}/json/new?{urllib.parse.quote(url, safe=':/')}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(target, method="PUT"), timeout=3) as r:
+            tab = json.load(r)
+        urllib.request.urlopen(f"http://localhost:{port}/json/activate/{tab['id']}", timeout=3)
+        return True
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def is_logged_in(port: int = DEBUG_PORT) -> bool | None:
+    info = version_info(port)
+    if not info or "webSocketDebuggerUrl" not in info:
+        return None
+    result = browser_call(info["webSocketDebuggerUrl"], "Storage.getCookies")
+    return any(
+        c.get("name") == "auth_token" and c.get("value") and c.get("domain", "").endswith("x.com")
+        for c in result.get("cookies", [])
+    )

@@ -103,8 +103,11 @@ def cmd_search(args) -> int:
 
 def cmd_chrome(args) -> int:
     if chrome.is_reachable(args.port):
-        print(f"Chrome is already listening on port {args.port}.")
-        return 0
+        if chrome.open_window(args.port):
+            print(f"Chrome is already running on port {args.port}; opened a new x.com tab.")
+            return 0
+        print(f"Chrome is listening on port {args.port} but didn't open a tab. Quit it and retry.")
+        return 1
     try:
         chrome.launch(args.port)
     except FileNotFoundError as e:
@@ -123,19 +126,22 @@ def cmd_chrome(args) -> int:
 def doctor_report(port: int) -> dict:
     binary = chrome.find_chrome()
     reachable = chrome.is_reachable(port)
+    windows = chrome.page_count(port) if reachable else None
     logged_in = None
     error = None
     if reachable:
         try:
             logged_in = chrome.is_logged_in(port)
         except Exception as e:
-            error = str(e)
+            if windows != 0:
+                error = str(e)
     return {
         "version": __version__,
         "chrome_path": binary,
         "chrome_found": binary is not None,
         "debug_port": port,
         "reachable": reachable,
+        "windows": windows,
         "logged_in": logged_in,
         "runs_dir": str(runs_dir()),
         "error": error,
@@ -153,6 +159,8 @@ def cmd_doctor(args) -> int:
         print(f"Logged into x.com  {mark[report['logged_in']]}")
         if not report["reachable"]:
             print("\nRun `cleantwit chrome` to start Chrome with remote debugging.")
+        elif report["windows"] == 0:
+            print("\nChrome is running with no open tabs. Run `cleantwit chrome` to open one.")
         elif not report["logged_in"]:
             print("\nLog into x.com in the cleantwit Chrome window.")
     return 0 if report["reachable"] and report["logged_in"] else 1
