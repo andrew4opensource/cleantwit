@@ -7,7 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cli" / "src"))
 
 from cleantwit import runs  # noqa: E402
-from cleantwit.scraper import write_csv  # noqa: E402
+from cleantwit.scraper import query_terms, write_csv  # noqa: E402
+from cleantwit.context import find_matches  # noqa: E402
 
 HANDLE = "demo_user"
 TWEETS = [
@@ -42,6 +43,7 @@ def fake_rows(count: int) -> list[dict]:
         text = TWEETS[i % len(TWEETS)]
         when = start + timedelta(days=random.randint(0, 3000), minutes=random.randint(0, 1440))
         tweet_id = str(1_000_000_000_000_000_000 + i * 7919)
+        query = QUERIES[i % len(QUERIES)]
         rows.append(
             {
                 "id": tweet_id,
@@ -49,7 +51,10 @@ def fake_rows(count: int) -> list[dict]:
                 "created_at": when.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
                 "text": text,
                 "url": f"https://x.com/{HANDLE}/status/{tweet_id}",
-                "matched_keyword": QUERIES[i % len(QUERIES)],
+                "matched_keyword": query,
+                "kind": ("post", "reply", "quote")[i % 3],
+                "matched_terms": ", ".join(find_matches(text, query_terms(query))),
+                "safe": "",
             }
         )
     return rows
@@ -67,6 +72,10 @@ def main(home: Path, large: int = 0) -> None:
     path = runs.create_run(QUERIES, max_tweets=3000, live=False, base=base)
     write_csv(str(path / runs.RESULTS), rows)
     runs.finish_run(path, total=len(rows), status="done")
+
+    partial = runs.create_run(QUERIES, max_tweets=3000, live=False, base=base)
+    runs.checkpoint(partial, rows[:6], QUERIES[:1])
+    runs.finish_run(partial, total=6, status="stopped")
 
     saved = {
         "handle": HANDLE,
