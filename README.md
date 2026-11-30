@@ -29,7 +29,7 @@ cleantwit runs on your machine and uses your own browser session. It only reads.
 - **Word-list presets** in English and Bahasa Indonesia: profanity, insults, slurs, sensitive topics, NSFW, drinking, oversharing. Tick categories, add your own words, set a date range.
 - **Raw X search** for anything else: `from:you "exact phrase"`, `until:2018-01-01`, and so on.
 - **Live progress** while it scrolls each search, with Stop that keeps what it found so far.
-- **Results viewer**: search, sort, filter by query, open each tweet on X, export the rows you pick to CSV.
+- **Results viewer**: matched words in bold, search, sort, filter by query, open each tweet on X, export the rows you pick to CSV, delete old runs.
 - **Every run is saved** in `~/.cleantwit/runs/` so you can come back to it.
 - **CLI first**: everything the UI does is a `cleantwit` command with JSON output.
 
@@ -100,6 +100,7 @@ cleantwit search -q 'from:you (drunk OR hungover)' -q 'from:you until:2016-01-01
 cleantwit search -k keywords.txt -o mine.csv --max-tweets 500 --live
 cleantwit runs                       # list saved runs
 cleantwit runs 20261130-081500       # show one
+cleantwit runs 20261130-081500 --delete   # delete one run (or --delete-all)
 cleantwit ui                         # start the web UI
 ```
 

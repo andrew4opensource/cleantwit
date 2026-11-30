@@ -27,6 +27,9 @@ related: [0001, 0003, 0002-web-cli-bridge-via-ndjson]
 - [x] **AC3**: Run starts one run at a time, streams events over SSE, shows per-query counts, and Stop sends SIGTERM so partial results are kept. (manual; error path verified with Chrome down)
 - [x] **AC4**: Results lists past runs and shows a searchable, sortable, filterable table with links to each tweet and CSV export of filtered or selected rows. (manual, demo data)
 - [x] **AC5**: Animations are skipped under `prefers-reduced-motion`. (code review: `gsap.matchMedia`)
+- [x] **AC6**: Results bolds the words from each row's query (whole words, phrases kept together, negations and operators ignored) and the search-box text. (manual, demo data)
+- [x] **AC7**: A 700-row run opens in well under a second: rows render in batches of 100 as you scroll. (manual: 233 ms on demo data)
+- [x] **AC8**: Runs can be deleted one at a time or all at once, with a second click to confirm; a run that's still going can't be deleted. (`test_delete_run_and_all`, manual)
 
 ## UX
 
