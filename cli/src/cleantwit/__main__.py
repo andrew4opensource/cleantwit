@@ -248,7 +248,9 @@ def cmd_delete(args) -> int:
         return fail(on_event, f"No run {args.run_id}", args.json, 1)
 
     log = deleter.DeleteLog()
-    removed = reviews.marked("remove")
+    if args.id and not all(i.isdigit() for i in args.id):
+        return fail(on_event, "--id takes numeric tweet ids.", args.json, 2)
+    removed = set(args.id) if args.id else reviews.marked("remove")
     limit = args.limit or deleter.DEFAULT_LIMIT
     rows = runs.read_results(path)
     done_ids = log.deleted_ids()
@@ -433,7 +435,13 @@ def cmd_runs(args) -> int:
             print(f"No run {args.run_id}", file=sys.stderr)
             return 1
         if args.json:
-            emit({"meta": run_dict(meta), "rows": runs.read_results(path)})
+            emit(
+                {
+                    "meta": run_dict(meta),
+                    "rows": runs.read_results(path),
+                    "deleted": sorted(deleter.DeleteLog().deleted_ids()),
+                }
+            )
         else:
             print(json.dumps(asdict(meta), indent=2))
             print(path / runs.RESULTS)
@@ -580,6 +588,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     dl = sub.add_parser("delete", help="Delete the tweets marked remove in a run (dry run first)")
     dl.add_argument("run_id")
+    dl.add_argument(
+        "--id",
+        action="append",
+        metavar="TWEET_ID",
+        help="Delete these tweets instead of the ones marked remove (repeatable)",
+    )
     dl.add_argument("--execute", action="store_true", help="Actually delete; default is a dry run")
     dl.add_argument("--yes", action="store_true", help="Skip the typed confirmation")
     dl.add_argument("--limit", type=int, help=f"Max deletions (default {deleter.DEFAULT_LIMIT})")

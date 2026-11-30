@@ -103,3 +103,28 @@ def test_reviews_reject_bad_decision(monkeypatch, tmp_path):
     monkeypatch.setenv("CLEANTWIT_HOME", str(tmp_path))
     with pytest.raises(ValueError):
         reviews.mark("1", "delete")
+
+
+def test_cmd_delete_explicit_ids_override_marks(monkeypatch, tmp_path, capsys):
+    import argparse
+    import json
+
+    from cleantwit import runs
+    from cleantwit.__main__ import cmd_delete
+    from cleantwit.scraper import write_csv
+
+    monkeypatch.setenv("CLEANTWIT_HOME", str(tmp_path))
+    path = runs.create_run(["q"], 10, False)
+    write_csv(
+        str(path / runs.RESULTS),
+        [dict(r, author="me", created_at="", matched_keyword="q") for r in rows()],
+    )
+    reviews.mark("1", "remove")
+    args = argparse.Namespace(
+        run_id=path.name, id=["3", "4"], execute=False, yes=False, limit=None, json=True
+    )
+    assert cmd_delete(args) == 0
+    plan = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert [t["id"] for t in plan["targets"]] == ["3", "4"]
+    args.id = ["x"]
+    assert cmd_delete(args) == 2
