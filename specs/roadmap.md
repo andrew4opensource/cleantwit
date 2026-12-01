@@ -19,6 +19,7 @@
 
 ## Next
 
+- 0012 local AI review of text and images (draft, needs ADR 0006).
 - More preset languages (contributions welcome).
 - Bundle the web UI in the wheel (ADR 0005).
 - Live Likes-tab scraping (likes already work through the archive).
