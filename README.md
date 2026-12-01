@@ -62,20 +62,10 @@ cleantwit starts Chrome with remote debugging and its **own profile** (`~/.clean
 
 Requirements: Google Chrome (or Chromium, Brave, or Edge on Windows). Node.js 20+ only for the web UI.
 
-**Just the CLI, from PyPI:**
+**macOS and Linux.** [uv](https://docs.astral.sh/uv/) is installed for you if missing:
 
 ```bash
-pipx install cleantwit     # or: uv tool install cleantwit
-cleantwit chrome
-cleantwit search -q 'from:you (drunk OR hungover)'
-```
-
-The web UI is not in the PyPI package yet (see [ADR 0005](specs/decisions/0005-pypi-ships-cli-first.md)); use the checkout below for it.
-
-**CLI and web UI, from a checkout.** [uv](https://docs.astral.sh/uv/) is installed for you if missing:
-
-```bash
-git clone https://github.com/<your-username>/cleantwit.git
+git clone https://github.com/andrew4opensource/cleantwit.git
 cd cleantwit
 ./install.sh
 ```
@@ -85,7 +75,7 @@ The installer syncs the Python package, puts a `cleantwit` command on your PATH 
 **Windows**, in PowerShell:
 
 ```powershell
-git clone https://github.com/<your-username>/cleantwit.git
+git clone https://github.com/andrew4opensource/cleantwit.git
 cd cleantwit
 .\install.ps1          # add -CliOnly to skip Node.js
 ```
